@@ -2,8 +2,12 @@
 import {
   fileBytes,
   isRecord,
+  MAX_SKILLS_PER_PROFILE,
   type StoredSkill,
 } from "../packages/strap/src/skills/bundle.ts";
+
+/** Publications per user per minute; batch pushes wait for the stated retry delay. */
+export const SKILL_PUBLISH_RATE_LIMIT = 60;
 
 /** Full bundles are loaded even for selected-file reads; do not multiply them in a batch. */
 export function isSkillPayloadBatch(requests: unknown[]): boolean {
@@ -93,7 +97,7 @@ export const SKILL_TOOLS = [
   {
     name: "strap_publish_skill",
     description:
-      "Publish a skill bundle only when the user requests it. Requires a direct connection and profile owner or Company admin. Supply baseRevision from the version being edited, or 0 for a new skill. Conflicts preserve the published version. The latest 20 versions are retained.",
+      `Publish a skill bundle only when the user requests it. Requires a direct connection and profile owner or Company admin. Supply baseRevision from the version being edited, or 0 for a new skill. Conflicts preserve the published version. The latest 20 versions are retained. A profile holds up to ${MAX_SKILLS_PER_PROFILE} skills, archived ones included.`,
     inputSchema: {
       type: "object",
       properties: {

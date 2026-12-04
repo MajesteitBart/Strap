@@ -166,7 +166,7 @@ Report vulnerabilities privately using the process in [`SECURITY.md`](./SECURITY
 
 Install the portable [`use-strap` skill](skills/use-strap/SKILL.md) to teach an agent how to read Personal and Company context, use shared skills, configure Varlock, and update Strap. See [installation and setup gaps](skills/README.md) for distribution commands and the remaining work toward managed `AGENTS.md` files across devices.
 
-Open `/skills` to create or import a standard SKILL.md folder, edit its files, publish a version, and restore earlier versions. Skills belong to the active Personal or Company profile. Company members can use them; owners and admins publish. Connected agents discover skills through `strap_list_skills` and read relevant instructions with `strap_get_skill`. Each profile has 64 MiB for current bundles and saved versions; oldest history is removed first, with up to 20 versions per skill. Browser folder imports require you to check executable file settings before publishing.
+Open `/skills` to create or import a standard SKILL.md folder, edit its files, publish a version, and restore earlier versions. Skills belong to the active Personal or Company profile. Company members can use them; owners and admins publish. Connected agents discover skills through `strap_list_skills` and read relevant instructions with `strap_get_skill`. Each profile holds up to 250 skills and 128 MiB for current bundles and saved versions; oldest history is removed first, with up to 20 versions per skill. New Personal profiles start with a `setup-strap` skill that walks an agent through setting up a device. Browser folder imports require you to check executable file settings before publishing.
 
 The Strap CLI 0.2.0 syncs bundles across devices:
 
@@ -176,7 +176,7 @@ strap skills sync --target codex --global
 strap skills sync --target claude --global
 ```
 
-Sync checks for conflicts and preserves replaced files outside agent skill directories. Use separate directories for each profile, and `--dry-run` to preview a sync. Scripts and assets are copied without execution. See [the CLI guide](packages/strap/README.md#shared-skills) for limits, directory choices, and conflict recovery.
+Sync checks for conflicts and preserves replaced files outside agent skill directories. Use separate directories for each profile, and `--dry-run` to preview a sync. Scripts and assets are copied without execution. `strap skills push <dir> --all --skip-invalid` publishes a whole skills folder and reports the skills it leaves out, and `strap skills link --targets claude,gemini` links one canonical skills folder into other agents. See [the CLI guide](packages/strap/README.md#shared-skills) for limits, directory choices, and conflict recovery.
 
 ## License
 

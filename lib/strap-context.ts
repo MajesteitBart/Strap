@@ -1,6 +1,7 @@
 import type { User } from "@/lib/auth/user";
 import type { DatabaseContext } from "@/lib/db/context";
 import { ensurePersonalProfile } from "@/lib/db/repositories/personal";
+import { preloadSetupStrapSkill } from "@/lib/skills";
 import {
   getStrapRole,
   listUserStraps,
@@ -162,7 +163,9 @@ export async function setActiveStrap(
  * paths that must always resolve a Personal Strap (the personal state loader).
  */
 export async function ensurePersonalStrapId(client: DatabaseContext, user: User): Promise<string> {
-  return ensurePersonalProfile(client, user.id, getDisplayName(user, "Your Strap"));
+  const strapId = await ensurePersonalProfile(client, user.id, getDisplayName(user, "Your Strap"));
+  await preloadSetupStrapSkill(user.id, strapId);
+  return strapId;
 }
 
 export const ACTIVE_STRAP_COOKIE = ACTIVE_CREED_COOKIE;

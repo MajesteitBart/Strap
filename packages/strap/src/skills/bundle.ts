@@ -4,6 +4,10 @@ import { parseDocument } from "yaml";
 export const MAX_SKILL_FILES = 128;
 export const MAX_SKILL_BYTES = 2 * 1024 * 1024;
 export const MAX_SKILL_FILE_BYTES = 512 * 1024;
+/** Skills per profile, archived ones included. strap_skill_publish enforces the same cap. */
+export const MAX_SKILLS_PER_PROFILE = 250;
+/** Current bundles plus retained history per profile, as enforced by strap_skill_publish. */
+export const MAX_SKILL_LIBRARY_BYTES = 128 * 1024 * 1024;
 
 export type SkillFile = {
   path: string;

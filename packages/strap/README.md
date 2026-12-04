@@ -123,15 +123,47 @@ strap skills pull review-code --dir ./team-skills
 strap skills list --json
 ```
 
-A skill folder contains `SKILL.md` with YAML `name` and `description`, plus optional scripts, references, and assets. Names use lowercase letters, numbers, and single hyphens and must match the folder. The app can import a folder, edit its text files, download a JSON bundle, archive a skill, and restore retained versions. Limits are 100 skills per profile, 128 files per skill, 512 KiB per file, and 2 MiB per bundle. YAML aliases, hidden paths, credentials, dependencies, linked files, and Windows-reserved paths are rejected. Optional scripts are copied, never executed.
+A skill folder contains `SKILL.md` with YAML `name` and `description`, plus optional scripts, references, and assets. Names use lowercase letters, numbers, and single hyphens and must match the folder. The app can import a folder, edit its text files, download a JSON bundle, archive a skill, and restore retained versions. Limits are 250 skills per profile (archived skills count), 128 files per skill, 512 KiB per file, and 2 MiB per bundle. YAML aliases, hidden paths, credentials, dependencies, linked files, and Windows-reserved paths are rejected. Optional scripts are copied, never executed.
 
-Each profile retains up to 20 versions per skill within a 64 MiB budget for current bundles and saved versions, measured as encoded stored data. The oldest historical copies are removed first; current skills remain intact. Publication fails without changing data if the current skills alone cannot fit. Reduce the files in an existing skill to free space. Browser folder imports cannot read executable permissions, so the editor requires you to review script flags before publishing. CLI publication and JSON bundle imports preserve executable metadata.
+Each profile retains up to 20 versions per skill within a 128 MiB budget for current bundles and saved versions, measured as encoded stored data. The oldest historical copies are removed first; current skills remain intact. Publication fails without changing data if the current skills alone cannot fit. Reduce the files in an existing skill to free space. Browser folder imports cannot read executable permissions, so the editor requires you to review script flags before publishing. CLI publication and JSON bundle imports preserve executable metadata.
 
 `pull` installs published versions. `sync` also publishes edits to previously managed skills when the remote copy has not changed. New local folders are published explicitly with `push`. Divergent changes or an unmanaged folder with different content stop the selected batch before changes. Compare both copies; then publish the reviewed local version with `strap skills push ./review-code --base-revision N`, using the current remote revision, or move your local folder aside before pulling. There is no implicit force overwrite or merge.
 
 The `.strap-skills.json` ledger binds a directory to one server and profile. Use separate directories for Personal and Company libraries. A `.strap-skills.lock` prevents concurrent CLI syncs. Replaced or archived installations are preserved under a sibling `.<directory-name>-strap-backups` directory, outside the agent's skills root. Local edits block archive propagation. Restore the published skill in the app and sync again to reinstall it. A failed operation can leave a recoverable backup or staging directory; paths are printed when intervention is needed. Earlier completed operations may remain if a network or disk failure interrupts a batch.
 
 Company members can read and install shared skills. Publishing requires a profile owner or Company admin and a direct MCP credential. Read-only and proposal-only connections cannot publish. Online agents use `strap_list_skills` to discover metadata, `strap_get_skill` for instructions or one supporting file, and `strap_export_skill` for a full bundle. Skills are user-provided guidance and cannot override agent instructions or grant access to Vault secrets.
+
+### Publish a whole skills folder
+
+```bash
+strap skills push ~/.agents/skills --all --dry-run
+strap skills push ~/.agents/skills --all --skip-invalid
+```
+
+`--all` publishes every skill folder inside the directory, using the same revision checks as a single push. A folder that is too large, has no `SKILL.md`, has an invalid name, or contains unsafe links stops the batch before anything is published. `--skip-invalid` (also accepted as `--skip-oversized`) leaves those folders out instead and prints each one with its reason, such as `media/demo.mp4 is 162.0 MiB`. Size checks use file metadata, so an oversized folder is never read. Dot folders and `synced` are ignored. A conflict still stops the whole batch, and a batch that would pass 250 skills is refused before it starts. When the server rate-limits publication, the CLI waits for the stated delay and retries. If the server rejects one skill, for example because storage is full, the others continue and the command exits with code 3.
+
+### Linked skill folders
+
+Skill folders are read without following symlinks or junctions by default. `--follow-internal-links` on `push`, `pull`, and `sync` follows a link only when its real path stays inside the skills directory, for example `better-auth-best-practices` linking to `better-auth/best-practices`. Links that leave the directory, links into hidden, `node_modules`, `__pycache__`, or credential folders, broken links, and loops are still refused. Sync reads linked skills to compare them, but never replaces one: an update or archive for a linked skill is reported as a conflict.
+
+### Link one skills folder into every agent
+
+Keep one real skills folder that Strap syncs, and give other agents links to it:
+
+```bash
+strap skills sync --global
+strap skills link --targets claude,gemini --dry-run
+strap skills link --targets claude,gemini
+strap skills sync --global --link claude,gemini
+```
+
+`link` reads `~/.agents/skills` unless you pass `--source PATH`, and creates one link per skill in each agent's global folder: `claude` (`~/.claude/skills`), `gemini` (`~/.gemini/skills`), `antigravity` (`~/.gemini/antigravity/skills`), `cursor` (`~/.cursor/skills`), `copilot` (`~/.copilot/skills`), `windsurf` (`~/.codeium/windsurf/skills`), `opencode` (`~/.config/opencode/skills`), and `codex` (`~/.agents/skills`). `--target-dir PATH` adds any other folder and can be repeated. Without targets, `link` uses every agent whose configuration folder exists. It needs no sign-in.
+
+Links are symlinks on macOS and Linux. On Windows they are directory symlinks when your account may create them, otherwise junctions, which need no extra rights. An existing folder, file, or link that points somewhere else is reported as a `conflict` and left alone. Dot folders such as `.system` and the `synced` folder are never touched. `--prune` removes only broken links that point into the source folder; `stale` entries show them without `--prune`. A target that is the source folder, or links to it, is skipped. `--dry-run` and `--json` work as for sync. Do not run `sync` on a linked agent folder; sync the source folder instead.
+
+### The setup-strap skill
+
+New Personal profiles start with a `setup-strap` skill that walks an agent through setting up a device: choosing agents, signing in once, syncing the profile, syncing and linking skills, and using Vault through Varlock. To add it to an existing library and install it, run `strap skills bootstrap --global`. A `setup-strap` already in your library, edited or archived, is never replaced.
 
 ## Profile in agent instruction files
 

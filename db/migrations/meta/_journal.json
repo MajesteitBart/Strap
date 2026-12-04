@@ -29,6 +29,13 @@
       "when": 1790869672655,
       "tag": "0003_vault_folders",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796386325634,
+      "tag": "0004_raise_skill_limit",
+      "breakpoints": true
     }
   ]
 }
