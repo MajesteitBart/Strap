@@ -472,3 +472,72 @@ test("syncing a full 250-skill library through MCP survives HTTP 429 rate limits
     await connection.close();
   }
 });
+
+test("a 60-second Retry-After hands off to the skill retry loop without stalling inside transport fetch", async (t) => {
+  await useTemporaryConfig(t);
+  const root = join(await tempRoot(t), "skills");
+  const skill = stored(bundleOf("alpha"), 1);
+  let exportAttempts = 0;
+  const sessionSleeps: number[] = [];
+  const syncWaits: number[] = [];
+  const strap = await startFakeStrap(t);
+  await deviceLogin(strap.mcpUrl, { ...virtualClock(), write: () => undefined });
+
+  const throttledFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url === strap.mcpUrl && init?.method === "POST") {
+      const rpc = JSON.parse(String(init.body ?? "{}")) as {
+        id?: number | string;
+        method?: string;
+        params?: { name?: string };
+      };
+      if (rpc.method === "tools/call") {
+        if (rpc.params?.name === "strap_list_skills") {
+          return Response.json({
+            jsonrpc: "2.0",
+            id: rpc.id,
+            result: {
+              content: [{ type: "text", text: JSON.stringify({ strapId: "profile-a", canManage: true, skills: [{ name: "alpha", archived: false }] }) }],
+            },
+          });
+        }
+        if (rpc.params?.name === "strap_export_skill") {
+          exportAttempts += 1;
+          if (exportAttempts === 1) {
+            return new Response(JSON.stringify({ error: "Too many requests." }), {
+              status: 429,
+              headers: { "Content-Type": "application/json", "Retry-After": "60" },
+            });
+          }
+          return Response.json({
+            jsonrpc: "2.0",
+            id: rpc.id,
+            result: { content: [{ type: "text", text: JSON.stringify({ skill }) }] },
+          });
+        }
+      }
+    }
+    return fetch(input, init);
+  };
+
+  const connection = await connectStrap(strap.mcpUrl, {
+    fetchFn: throttledFetch,
+    session: { sleep: async (ms) => { sessionSleeps.push(ms); } },
+  });
+  try {
+    const results = await syncSkills({
+      root,
+      server: strap.mcpUrl,
+      remote: mcpSkillRemote(connection.client),
+      push: false,
+      dryRun: true,
+      wait: async (ms) => { syncWaits.push(ms); },
+    });
+    assert.equal(results.length, 1);
+    assert.equal(results[0]?.action, "install");
+    assert.deepEqual(sessionSleeps, []);
+    assert.deepEqual(syncWaits, [60_000]);
+  } finally {
+    await connection.close();
+  }
+});

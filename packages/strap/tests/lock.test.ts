@@ -109,3 +109,34 @@ test("several concurrent waiters recovering an abandoned lock and abandoned recl
   assert.equal(maximum, 1);
   assert.equal(completed, 6);
 });
+
+test("stale-lock recovery respects timeoutMs when a live reclaimer holds the sidecar", async (context) => {
+  const lockPath = join(await useTemporaryConfig(context), "live-reclaimer.lock");
+  const deadPid = await exitedProcessId();
+  await writeFile(lockPath, JSON.stringify({ token: "abandoned-lock", pid: deadPid, host: hostname(), createdAt: Date.now() }));
+  // Live reclaimer (current process) holds the reclaim sidecar.
+  await writeFile(
+    `${lockPath}.reclaim.abandoned-lock`,
+    JSON.stringify({ token: "live-reclaimer", pid: process.pid, host: hostname(), createdAt: Date.now() }),
+  );
+  await assert.rejects(
+    acquireFileLock(lockPath, { timeoutMs: 80, staleMs: 60_000, retryMs: 10, timeoutMessage: "reclaimer busy" }),
+    /reclaimer busy/,
+  );
+});
+
+test("recovers cleanly when both primary and secondary reclaim files were abandoned", async (context) => {
+  const lockPath = join(await useTemporaryConfig(context), "double-crash.lock");
+  const deadPid = await exitedProcessId();
+  await writeFile(lockPath, JSON.stringify({ token: "dead-lock", pid: deadPid, host: hostname(), createdAt: Date.now() }));
+  await writeFile(
+    `${lockPath}.reclaim.dead-lock`,
+    JSON.stringify({ token: "dead-primary", pid: deadPid, host: hostname(), createdAt: Date.now() }),
+  );
+  await writeFile(
+    `${lockPath}.reclaim.dead-lock.dead-primary`,
+    JSON.stringify({ token: "dead-secondary", pid: deadPid, host: hostname(), createdAt: Date.now() }),
+  );
+  const release = await acquireFileLock(lockPath, { timeoutMs: 2_000, staleMs: 60_000, retryMs: 5 });
+  await release();
+});

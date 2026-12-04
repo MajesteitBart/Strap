@@ -171,3 +171,22 @@ test("device polling backs off after connection timeouts per RFC 8628 section 3.
   assert.equal(tokenAttempts, 3);
   assert.deepEqual(clock.sleeps, [5_000, 10_000, 15_000]);
 });
+
+test("device polling never shortens a server interval above 60s after a timeout", async (context) => {
+  await useTemporaryConfig(context);
+  const strap = await startFakeStrap(context, { deviceInterval: 70 });
+  const clock = virtualClock();
+  let tokenAttempts = 0;
+  const flakyFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.endsWith("/token")) {
+      tokenAttempts += 1;
+      if (tokenAttempts === 1) {
+        throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+      }
+    }
+    return fetch(input, init);
+  };
+  await deviceLogin(strap.mcpUrl, { ...clock, fetchFn: flakyFetch, write: () => undefined });
+  assert.deepEqual(clock.sleeps, [70_000, 75_000]);
+});

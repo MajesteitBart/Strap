@@ -125,8 +125,8 @@ export class StrapOAuthProvider implements OAuthClientProvider {
           return;
         }
         const onError = () => this.markLaunchFailed();
-        const onExit = (code: number | null) => {
-          if (code !== null && code !== 0) this.markLaunchFailed();
+        const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
+          if (signal !== null || (code !== null && code !== 0)) this.markLaunchFailed();
         };
         handle.once("error", onError);
         handle.once("exit", onExit);

@@ -170,9 +170,10 @@ export async function pollDeviceToken(
     if (transientFailures > MAX_TRANSIENT_FAILURES) {
       throw new CliError(`Could not reach Strap to finish sign-in: ${detail}`);
     }
-    // RFC 8628 section 3.5: reduce polling frequency after a connection timeout.
+    // RFC 8628 section 3.5: reduce polling frequency after a connection timeout
+    // without ever shortening a server-specified interval.
     if (backOff) {
-      intervalSeconds = Math.min(intervalSeconds + SLOW_DOWN_INCREMENT_SECONDS, 60);
+      intervalSeconds += SLOW_DOWN_INCREMENT_SECONDS;
     }
   };
 

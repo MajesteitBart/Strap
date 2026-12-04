@@ -38,9 +38,16 @@ export type CredentialSessionOptions = {
   sleep?: (milliseconds: number, signal?: AbortSignal | null) => Promise<void>;
   /** Maximum HTTP 429 retries per request before surfacing the 429 response. */
   maxRateLimitRetries?: number;
+  /**
+   * Maximum total milliseconds spent waiting on HTTP 429 inside a single fetch
+   * call. Kept below MCP SDK request timeouts so a transport retry never fires
+   * after the SDK has already timed out a tool call.
+   */
+  maxRateLimitWaitMs?: number;
 };
 
 const MAX_RATE_LIMIT_RETRIES = 5;
+const MAX_RATE_LIMIT_WAIT_MS = 45_000;
 const MAX_RETRY_AFTER_SECONDS = 120;
 const defaultSleep = (milliseconds: number, signal?: AbortSignal | null) =>
   new Promise<void>((resolve, reject) => {
@@ -96,6 +103,7 @@ export class CredentialSession {
   private readonly lockOptions: FileLockOptions;
   private readonly sleep: (milliseconds: number, signal?: AbortSignal | null) => Promise<void>;
   private readonly maxRateLimitRetries: number;
+  private readonly maxRateLimitWaitMs: number;
   private readonly flights = new Map<string, Promise<StoredTokens | undefined>>();
   private current: StoredTokens | undefined;
   private server: Promise<AuthorizationServer> | undefined;
@@ -111,6 +119,7 @@ export class CredentialSession {
     this.lockOptions = { ...REFRESH_LOCK, ...options.lock };
     this.sleep = options.sleep ?? defaultSleep;
     this.maxRateLimitRetries = options.maxRateLimitRetries ?? MAX_RATE_LIMIT_RETRIES;
+    this.maxRateLimitWaitMs = options.maxRateLimitWaitMs ?? MAX_RATE_LIMIT_WAIT_MS;
   }
 
   /** The access token to send, renewed first when it expires within the skew window. Undefined when signed out. */
@@ -128,16 +137,36 @@ export class CredentialSession {
     return tokens && tokens.access_token !== rejected ? tokens.access_token : undefined;
   }
 
-  /** fetch for the MCP transport: adds the bearer token, retries once on 401 with renewed credentials, and waits out HTTP 429 rate limits. */
+  /** fetch for the MCP transport: adds the bearer token, retries once on 401 with renewed credentials, and waits out short HTTP 429 rate limits within the SDK timeout budget. */
   readonly fetch: FetchLike = async (url, init) => {
+    let waitedMs = 0;
     for (let rateAttempt = 0; ; rateAttempt += 1) {
       const response = await this.fetchWithAuth(url, init);
       if (response.status !== 429 || rateAttempt >= this.maxRateLimitRetries) {
         return response;
       }
       const retrySeconds = parseRetryAfterSeconds(response.headers.get("retry-after"), this.now());
+      const waitMs = retrySeconds * 1000;
+      if (waitedMs + waitMs > this.maxRateLimitWaitMs) {
+        // Surface a clear Retry-After message rather than sleeping past the SDK
+        // request timeout and firing a late ghost request after timeout.
+        await response.body?.cancel().catch(() => undefined);
+        return new Response(
+          JSON.stringify({
+            error: `Too many requests. Try again in ${retrySeconds} seconds.`,
+          }),
+          {
+            status: 429,
+            headers: {
+              "Content-Type": "application/json",
+              "Retry-After": String(retrySeconds),
+            },
+          },
+        );
+      }
+      waitedMs += waitMs;
       await response.body?.cancel().catch(() => undefined);
-      await this.sleep(retrySeconds * 1000, init?.signal);
+      await this.sleep(waitMs, init?.signal);
     }
   };
 

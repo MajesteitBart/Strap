@@ -280,3 +280,25 @@ test("falls back to device login when the browser launcher exits nonzero after s
   assert.equal(strap.counts.deviceAuthorize, 1);
   assert.ok((await loadCredential(strap.mcpUrl)).tokens?.access_token);
 });
+
+test("falls back to device login when the browser launcher is terminated by a signal", async (context) => {
+  await useTemporaryConfig(context);
+  const strap = await startFakeStrap(context);
+  const method = await login(strap.mcpUrl, {
+    method: "auto",
+    quiet: true,
+    env: { DISPLAY: ":0" },
+    platform: "linux",
+    callbackTimeoutMs: 5_000,
+    device: { ...virtualClock(), write: () => undefined },
+    openBrowser: async () => {
+      const child = Object.assign(new EventEmitter(), { exitCode: null as number | null });
+      setTimeout(() => {
+        child.emit("exit", null, "SIGTERM");
+      }, 20);
+      return child;
+    },
+  });
+  assert.equal(method, "device");
+  assert.equal(strap.counts.deviceAuthorize, 1);
+});

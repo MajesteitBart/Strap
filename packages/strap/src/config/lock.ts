@@ -113,16 +113,23 @@ async function tryReclaimStaleLock(
 
   if (!(await createLockFile(reclaimPath, reclaimOwner))) {
     // Another process already claimed recovery for this stale lock. Only step
-    // in if that reclaimer itself crashed or expired, serialized behind a
-    // unique sidecar keyed to the crashed reclaimer's identity.
-    const reclaimState = await inspectLock(reclaimPath, Math.min(staleMs, 10_000));
+    // in once that reclaimer is itself stale (dead PID or older than staleMs),
+    // serialized behind a sidecar keyed to the crashed reclaimer's identity.
+    const reclaimState = await inspectLock(reclaimPath, staleMs);
     if (!reclaimState.stale) return undefined;
     const crashedReclaimId = staleIdentity(reclaimState.owner, reclaimState.mtimeMs);
     secondaryReclaimPath = `${reclaimPath}.${crashedReclaimId}`;
-    if (!(await createLockFile(secondaryReclaimPath, reclaimOwner))) return undefined;
+    if (!(await createLockFile(secondaryReclaimPath, reclaimOwner))) {
+      // If a secondary reclaimer also crashed, clear it once stale so recovery can proceed on retry.
+      const secondaryState = await inspectLock(secondaryReclaimPath, staleMs);
+      if (secondaryState.stale) {
+        await rm(secondaryReclaimPath, { force: true, maxRetries: 5, retryDelay: 20 }).catch(() => undefined);
+      }
+      return undefined;
+    }
     activeReclaimPath = secondaryReclaimPath;
     // Re-verify the primary reclaim file still belongs to the crashed reclaimer.
-    const recheckedReclaim = await inspectLock(reclaimPath, Math.min(staleMs, 10_000));
+    const recheckedReclaim = await inspectLock(reclaimPath, staleMs);
     if (!recheckedReclaim.stale || staleIdentity(recheckedReclaim.owner, recheckedReclaim.mtimeMs) !== crashedReclaimId) {
       await releaseLock(secondaryReclaimPath, reclaimOwner.token).catch(() => undefined);
       return undefined;
@@ -173,7 +180,6 @@ export async function acquireFileLock(path: string, options: FileLockOptions = {
     if (current.stale) {
       const reclaimed = await tryReclaimStaleLock(path, current, staleMs, owner);
       if (reclaimed) return reclaimed;
-      continue;
     }
     if (Date.now() - started >= timeoutMs) {
       throw new CliError(options.timeoutMessage ?? "Timed out waiting for another Strap process. Try again.");
