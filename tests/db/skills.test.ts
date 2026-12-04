@@ -61,6 +61,27 @@ test("shared skill membership, history and quota on plain Postgres", { skip: !da
     assert.ok(Number(await usage()) <= quota);
     assert.equal((await sql`select strap_skill_publish(${owner},${profile},'large-1',20,p_archived=>true) as skill`)[0].skill.revision, 21);
   });
+  await t.test("per-skill check constraints accept up to 512 files and 10 MiB and reject larger bundles", async () => {
+    await sql`delete from strap_skills where strap_id=${profile}`;
+    const manyFiles = [
+      { path: "SKILL.md", content: "---\nname: many\ndescription: Many files.\n---\n", encoding: "utf8", executable: false },
+      ...Array.from({ length: 299 }, (_, i) => ({ path: `ref-${i}.md`, content: "ok", encoding: "utf8", executable: false })),
+    ];
+    assert.equal(
+      (await sql`select strap_skill_publish(${owner},${profile},'many',0,'Many files',${JSON.stringify(manyFiles)}::jsonb,${"c".repeat(64)},7340032) as skill`)[0].skill.revision,
+      1,
+    );
+    const tooManyFiles = Array.from({ length: 513 }, (_, i) => ({ path: i ? `f-${i}.md` : "SKILL.md", content: "x", encoding: "utf8", executable: false }));
+    await assert.rejects(
+      sql`select strap_skill_publish(${owner},${profile},'too-many',0,'Too many',${JSON.stringify(tooManyFiles)}::jsonb,${"d".repeat(64)},513)`,
+      sqlState("23514"),
+    );
+    const smallFile = JSON.stringify([{ path: "SKILL.md", content: "x", encoding: "utf8", executable: false }]);
+    await assert.rejects(
+      sql`select strap_skill_publish(${owner},${profile},'too-large',0,'Too large',${smallFile}::jsonb,${"e".repeat(64)},10485761)`,
+      sqlState("23514"),
+    );
+  });
   await t.test("a profile holds 250 skills, archived ones included", async () => {
     await sql`delete from strap_skills where strap_id=${profile}`;
     const files = JSON.stringify([{path:'SKILL.md',content:'x',encoding:'utf8',executable:false}]);

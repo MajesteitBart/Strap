@@ -118,8 +118,8 @@ test("unsafe paths, YAML aliases, duplicate keys, file/folder collisions, and si
     /aliases/,
   );
   assert.throws(
-    () => validateSkillBundle({ files: [main("x".repeat(600_000))] }),
-    /512 KiB/,
+    () => validateSkillBundle({ files: [main("x".repeat(2 * 1024 * 1024 + 1))] }),
+    /2 MiB/,
   );
   assert.throws(
     () => validateSkillBundle({ name: "other", files: [main()] }),

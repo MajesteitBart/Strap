@@ -1,9 +1,11 @@
 // Portable skill format shared by the CLI, browser editor, and server validator.
 import { parseDocument } from "yaml";
 
-export const MAX_SKILL_FILES = 128;
-export const MAX_SKILL_BYTES = 2 * 1024 * 1024;
-export const MAX_SKILL_FILE_BYTES = 512 * 1024;
+export const MAX_SKILL_FILES = 512;
+export const MAX_SKILL_BYTES = 10 * 1024 * 1024;
+export const MAX_SKILL_FILE_BYTES = 2 * 1024 * 1024;
+/** Maximum serialized JSON payload accepted for one skill bundle (fits a 10 MiB worst-case bundle). */
+export const MAX_SKILL_JSON_BYTES = 24 * 1024 * 1024;
 /** Skills per profile, archived ones included. strap_skill_publish enforces the same cap. */
 export const MAX_SKILLS_PER_PROFILE = 250;
 /** Current bundles plus retained history per profile, as enforced by strap_skill_publish. */
@@ -165,7 +167,7 @@ export function validateSkillBundle(input: unknown): SkillBundle {
         casing.set(prefix.toLowerCase(), prefix);
       }
       if (raw.content.length > MAX_SKILL_FILE_BYTES * 2)
-        throw new Error("A skill file exceeds 512 KiB.");
+        throw new Error("A skill file exceeds 2 MiB.");
       const file: SkillFile = {
         path,
         content: raw.content,
@@ -174,7 +176,7 @@ export function validateSkillBundle(input: unknown): SkillBundle {
       };
       const bytes = fileBytes(file);
       if (bytes.length > MAX_SKILL_FILE_BYTES)
-        throw new Error("A skill file exceeds 512 KiB.");
+        throw new Error("A skill file exceeds 2 MiB.");
       // UTF-8 text must round-trip, including rejecting lone surrogate code units.
       if (
         file.encoding === "utf8" &&
@@ -184,7 +186,7 @@ export function validateSkillBundle(input: unknown): SkillBundle {
         throw new Error("Skill text must be valid UTF-8.");
       total += bytes.length;
       if (total > MAX_SKILL_BYTES)
-        throw new Error("The skill bundle exceeds 2 MiB.");
+        throw new Error("The skill bundle exceeds 10 MiB.");
       return encodeSkillFile(path, bytes, file.executable);
     })
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));

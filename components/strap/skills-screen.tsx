@@ -30,6 +30,7 @@ import {
   fileBytes,
   MAX_SKILL_BYTES,
   MAX_SKILL_FILES,
+  MAX_SKILL_JSON_BYTES,
   MAX_SKILL_LIBRARY_BYTES,
   MAX_SKILLS_PER_PROFILE,
   validateSkillBundle,
@@ -367,10 +368,10 @@ function SkillLibrary({
       if (
         files.length > MAX_SKILL_FILES ||
         Array.from(files).reduce((size, file) => size + file.size, 0) >
-          (json ? 12 * 1024 * 1024 : MAX_SKILL_BYTES)
+          (json ? MAX_SKILL_JSON_BYTES : MAX_SKILL_BYTES)
       )
         throw new Error(
-          "Choose one skill folder with up to 128 files and 2 MiB in total.",
+          `Choose one skill folder with up to ${MAX_SKILL_FILES} files and ${Math.round(MAX_SKILL_BYTES / (1024 * 1024))} MiB in total.`,
         );
       let bundle: SkillBundle;
       if (json) {
@@ -728,8 +729,9 @@ function SkillLibrary({
                   </p>
                 )}
                 <p className="mt-5 text-xs text-[var(--strap-text-secondary)]">
-                  Up to 128 files and 2 MiB per skill. Keep credentials in
-                  Vault.
+                  Up to {MAX_SKILL_FILES} files and{" "}
+                  {Math.round(MAX_SKILL_BYTES / (1024 * 1024))} MiB per skill.
+                  Keep credentials in Vault.
                 </p>
               </section>
             ) : (

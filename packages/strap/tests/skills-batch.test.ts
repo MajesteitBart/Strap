@@ -47,10 +47,10 @@ test("batch push skips oversized and invalid skills with a reason and publishes 
   await writeSkill(root, "media-kit");
   await mkdir(join(root, "media-kit", "media"));
   await sparseFile(join(root, "media-kit", "media", "demo.mp4"), 162 * 1024 * 1024);
-  // Many small files that together pass the bundle limit.
+  // Many files that together pass the 10 MiB bundle limit.
   await writeSkill(root, "big-bundle");
-  for (let index = 0; index < 5; index++)
-    await writeFile(join(root, "big-bundle", `part-${index}.txt`), "x".repeat(500 * 1024));
+  for (let index = 0; index < 6; index++)
+    await writeFile(join(root, "big-bundle", `part-${index}.txt`), "x".repeat(1800 * 1024));
   await mkdir(join(root, "notes"));
   await writeFile(join(root, "notes", "todo.md"), "Not a skill.");
   await mkdir(join(root, "Bad Name"));
@@ -74,9 +74,9 @@ test("batch push skips oversized and invalid skills with a reason and publishes 
   assert.equal(result.alpha?.action, "publish");
   assert.equal(result.beta?.action, "publish");
   assert.equal(result["media-kit"]?.action, "skip");
-  assert.match(result["media-kit"]?.detail ?? "", /media\/demo\.mp4 is 162\.0 MiB.*512 KiB/);
+  assert.match(result["media-kit"]?.detail ?? "", /media\/demo\.mp4 is 162\.0 MiB.*2\.0 MiB/);
   assert.equal(result["big-bundle"]?.action, "skip");
-  assert.match(result["big-bundle"]?.detail ?? "", /2\.0 MiB bundle limit/);
+  assert.match(result["big-bundle"]?.detail ?? "", /10\.0 MiB bundle limit/);
   assert.equal(result.notes?.action, "skip");
   assert.match(result.notes?.detail ?? "", /SKILL\.md/);
   assert.equal(result["Bad Name"]?.action, "skip");
