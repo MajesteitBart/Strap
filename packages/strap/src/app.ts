@@ -1,14 +1,18 @@
 import { stdin as input } from "node:process";
-import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { CLI_VERSION, DEFAULT_SERVER_URL } from "./constants.js";
 import { parseToolArguments } from "./commands/arguments.js";
 import { parseGlobalOptions, validateServerUrl } from "./commands/options.js";
 import { loadCredential, loadSavedServer, removeCredential, saveServer } from "./config/store.js";
-import { CliError } from "./errors.js";
-import { connectStrap, listAllPrompts, listAllResources, listAllTools } from "./mcp/client.js";
+import { CliError, SignInRequiredError } from "./errors.js";
+import { connectStrap, type ConnectedStrapClient, listAllPrompts, listAllResources, listAllTools } from "./mcp/client.js";
 import { printToolResult, writeJson } from "./terminal/output.js";
 import { runInteractive } from "./terminal/interactive.js";
+import { isInteractiveTerminal } from "./auth/environment.js";
+import { login, type LoginMethod } from "./auth/login.js";
 import { revokeTokens } from "./auth/revoke.js";
+import { withRefreshLock } from "./auth/session.js";
+import { describeConnection, formatConnection } from "./auth/status.js";
+import { readStoredClient, readStoredTokens } from "./auth/tokens.js";
 import { parseProfileCommand, PROFILE_USAGE, runProfileCommand } from "./profile/command.js";
 import { parseSkillsCommand, runSkillsCommand, SKILLS_USAGE } from "./skills/command.js";
 import { parseVaultCommand, runVaultCommand, VAULT_USAGE } from "./vault/command.js";
@@ -20,7 +24,7 @@ async function readStdin(): Promise<string> {
 }
 
 function usage(): string {
-  return `Usage: strap [--agent ID] [command]\n\nCommands:\n  login                  Connect through Strap OAuth\n  logout                 Revoke and remove this connection\n  status                  Show local connection status\n  doctor                  Verify OAuth, MCP, tools, resources, and prompts\n  tools [--json]          List live MCP tools\n  call <tool> [options]   Call an exact MCP tool name\n  resources [--json]      List live MCP resources\n  resource <uri>          Read a resource\n  prompts [--json]        List live MCP prompts\n  prompt <name>           Get a prompt\n  config set server URL   Save a hosted or self-hosted MCP URL\n  skills <action>         Pull, push, and sync shared skills\n  profile <action>        Show or sync your always-loaded profile into agent files\n  vault <action>          List Vault folders and secret references\n\nPass --agent ID when an agent invokes the CLI so Strap can attribute usage.\nRun strap with no command for the interactive terminal.\n`;
+  return `Usage: strap [--agent ID] [command]\n\nCommands:\n  login                  Connect through Strap OAuth in your browser\n  login --device         Connect with a code from any device (SSH, headless)\n  logout                 Revoke and remove this connection\n  status                  Show local connection status\n  doctor                  Verify OAuth, MCP, tools, resources, and prompts\n  tools [--json]          List live MCP tools\n  call <tool> [options]   Call an exact MCP tool name\n  resources [--json]      List live MCP resources\n  resource <uri>          Read a resource\n  prompts [--json]        List live MCP prompts\n  prompt <name>           Get a prompt\n  config set server URL   Save a hosted or self-hosted MCP URL\n  skills <action>         Pull, push, and sync shared skills\n  profile <action>        Show or sync your always-loaded profile into agent files\n  vault <action>          List Vault folders and secret references\n\nPass --agent ID when an agent invokes the CLI so Strap can attribute usage.\nRun strap with no command for the interactive terminal.\n`;
 }
 
 function assertArgumentCount(
@@ -51,6 +55,15 @@ function parsePromptArguments(args: string[]): Record<string, string> | undefine
     throw new CliError("Prompt --args must contain a JSON object of string values.", 2);
   }
   return parsed as Record<string, string>;
+}
+
+const LOGIN_USAGE = "Usage: strap login [--device]";
+
+/** `--no-browser` is an alias for `--device`. */
+function parseLoginArguments(args: string[]): { device: boolean } {
+  const flags = args.slice(1);
+  if (flags.some((flag) => flag !== "--device" && flag !== "--no-browser")) throw new CliError(LOGIN_USAGE, 2);
+  return { device: flags.length > 0 };
 }
 
 export async function run(argv: string[]): Promise<void> {
@@ -96,32 +109,56 @@ export async function run(argv: string[]): Promise<void> {
     assertArgumentCount(args, 2, "Usage: strap resource <uri>");
   }
   const promptArgs = command === "prompt" ? parsePromptArguments(args) : undefined;
-  if (["login", "logout", "status", "doctor", "tools", "resources", "prompts"].includes(command ?? "")) {
+  const loginArgs = command === "login" ? parseLoginArguments(args) : undefined;
+  if (["logout", "status", "doctor", "tools", "resources", "prompts"].includes(command ?? "")) {
     assertArgumentCount(args, 1, `Usage: strap ${command}`);
   }
 
   const configuredServer = server ?? process.env.STRAP_MCP_URL ?? await loadSavedServer() ?? DEFAULT_SERVER_URL;
   const serverUrl = validateServerUrl(configuredServer);
   if (command === "status") {
-    const credential = await loadCredential(serverUrl);
-    const connected = Boolean(credential.tokens && credential.clientInformation);
-    const value = { connected, server: serverUrl, clientRegistered: Boolean(credential.clientInformation), tokensStored: Boolean(credential.tokens) };
-    if (json) writeJson(value); else process.stdout.write(`${connected ? "Connected" : "Not connected"}\nServer: ${serverUrl}\n`);
+    const value = describeConnection(serverUrl, await loadCredential(serverUrl));
+    if (json) writeJson(value); else process.stdout.write(formatConnection(value));
     return;
   }
   if (command === "logout") {
-    const credential = await loadCredential(serverUrl);
-    let revoked = false;
-    try {
-      revoked = await revokeTokens(serverUrl, credential.tokens as OAuthTokens | undefined, credential.clientInformation as OAuthClientInformationMixed | undefined);
-    } catch { revoked = false; }
-    await removeCredential(serverUrl);
+    // Hold the refresh lock so a concurrent refresh cannot write tokens back after removal.
+    const revoked = await withRefreshLock(serverUrl, async () => {
+      const credential = await loadCredential(serverUrl);
+      let remoteRevoked = false;
+      try {
+        remoteRevoked = await revokeTokens(serverUrl, readStoredTokens(credential.tokens), readStoredClient(credential.clientInformation));
+      } catch { remoteRevoked = false; }
+      await removeCredential(serverUrl);
+      return remoteRevoked;
+    });
     if (json) writeJson({ ok: true, revoked, localCredentialsRemoved: true });
     else process.stdout.write(revoked ? "Disconnected Strap CLI.\n" : "Removed local credentials. Remote revocation could not be confirmed.\n");
     return;
   }
+  if (loginArgs) {
+    // Keep a working connection; sign in only when no stored credential is accepted.
+    let connection: ConnectedStrapClient | undefined;
+    let method: LoginMethod | "existing" = "existing";
+    try {
+      connection = await connectStrap(serverUrl, { quiet, json, agent });
+    } catch (error) {
+      if (!(error instanceof SignInRequiredError)) throw error;
+    }
+    if (!connection) {
+      method = await login(serverUrl, { method: loginArgs.device ? "device" : "auto", quiet, json });
+      connection = await connectStrap(serverUrl, { quiet, json, agent });
+    }
+    await connection.close();
+    if (json) writeJson({ ok: true, server: serverUrl, method });
+    else {
+      process.stdout.write("Strap CLI is connected.\n");
+      if (method === "existing" && !quiet) process.stderr.write("Already signed in. Run `strap logout` first to sign in to another profile.\n");
+    }
+    return;
+  }
 
-  const connection = await connectStrap(serverUrl, quiet, agent);
+  const connection = await connectStrap(serverUrl, { quiet, json, agent, interactive: isInteractiveTerminal() });
   try {
     if (command === "skills") {
       await runSkillsCommand(connection.client, serverUrl, args.slice(1), json);
@@ -133,10 +170,6 @@ export async function run(argv: string[]): Promise<void> {
     }
     if (vaultCommand) {
       await runVaultCommand(connection.client, vaultCommand, json);
-      return;
-    }
-    if (command === "login") {
-      if (json) writeJson({ ok: true, server: serverUrl }); else process.stdout.write("Strap CLI is connected.\n");
       return;
     }
     if (command === "tools") {

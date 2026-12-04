@@ -93,19 +93,37 @@ test("persists and invalidates OAuth provider credentials per server", async (co
     client_id: "client-id",
     redirect_uris: [provider.redirectUrl],
   });
+  assert.equal(provider.expectedState(), state);
+  assert.equal(provider.codeVerifier(), "verifier-secret");
+  assert.equal(provider.clientInformation()?.client_id, "client-id");
+
+  provider.saveDiscoveryState({
+    authorizationServerUrl: "https://strap.bvdm.ai/",
+    authorizationServerMetadata: {
+      issuer: "https://strap.bvdm.ai",
+      authorization_endpoint: "https://strap.bvdm.ai/authorize",
+      token_endpoint: "https://strap.bvdm.ai/token",
+      response_types_supported: ["code"],
+    },
+  });
   await provider.saveTokens({
     access_token: "access-secret",
     refresh_token: "refresh-secret",
     token_type: "bearer",
+    expires_in: 3600,
   });
 
-  assert.equal(provider.expectedState(), state);
-  assert.equal(provider.codeVerifier(), "verifier-secret");
-  assert.equal(provider.clientInformation()?.client_id, "client-id");
-  assert.equal(provider.tokens()?.refresh_token, "refresh-secret");
+  // The SDK never receives a refresh token: CredentialSession refreshes under a lock.
+  assert.equal(provider.tokens(), undefined);
+  const saved = await loadCredential(serverUrl);
+  assert.equal(saved.tokens?.refresh_token, "refresh-secret");
+  assert.equal(saved.tokens?.issuer, "https://strap.bvdm.ai");
+  assert.equal(saved.tokens?.expires_at, (saved.tokens?.obtained_at as number) + 3600);
+  assert.equal(saved.codeVerifier, undefined, "the verifier is dropped once tokens are saved");
+  assert.equal(saved.oauthState, undefined);
 
   await provider.invalidateCredentials("tokens");
-  assert.equal(provider.tokens(), undefined);
+  assert.equal((await loadCredential(serverUrl)).tokens, undefined);
   assert.equal(
     (await loadCredential(serverUrl)).clientInformation?.client_id,
     "client-id",
