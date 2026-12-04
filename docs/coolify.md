@@ -36,7 +36,7 @@ Copy the secrets from your secret store; never commit them. `HOST=0.0.0.0` and `
 | `DATABASE_POOL_MAX` | Connections per server process, 1 to 100. Defaults to 10 on Docker and 1 on Netlify or Lambda. Keep the total below the database or pooler connection limit. |
 | `TRUST_PROXY_HOPS` | Number of trusted proxies that write `X-Forwarded-For`. Defaults to 1, which fits Traefik directly in front of the app. Set 0 when the container is reachable without a proxy. Rate limits and audit rows use the client address this setting selects. |
 | `CLIENT_IP_HEADER` | Optional single-value header that the outermost proxy always overwrites, read before `X-Forwarded-For`. Behind Cloudflare, set `cf-connecting-ip` and accept traffic only from Cloudflare, since Traefik replaces the forwarded chain from untrusted peers. |
-| `MAX_REQUEST_BODY_BYTES` | Defaults to 32 MiB, leaving room for full-state `/api/app/state` autosaves (up to 500 proposals and 500 activity entries), 3 MiB avatars and 10 MiB skill bundles. Larger bodies get 413. |
+| `MAX_REQUEST_BODY_BYTES` | Defaults to 32 MiB, leaving room for full-state `/api/app/state` autosaves (up to 500 proposals and 500 activity entries), 3 MiB avatars and 10 MiB skill bundles (up to 24 MiB serialized JSON; Netlify Functions cap buffered request bodies at 6 MB). Larger bodies get 413. |
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `GOOGLE_*`, `X_*`, `GITHUB_OAUTH_*`, `MEDIAN_API_KEY` | Optional integrations, as described in `.env.example`. Register `<origin>/api/auth/callback/google`, `<origin>/api/auth/callback/twitter` and `<origin>/auth/github/callback` with the providers. |
 
 ## Database and migrations

@@ -455,7 +455,7 @@
       "file": "components/strap/skills-screen.tsx",
       "kind": "content",
       "occurrences": 4,
-      "fingerprint": "9d50c7a09e0b837a3204c7e6333ade17e8359f5d88d555b7e1698062680c2ed1",
+      "fingerprint": "7d6010e81af2eab9f12e236e024e0cf57739ab55b816e8bb92e3974c098272ba",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."

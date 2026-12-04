@@ -25,6 +25,7 @@ import {
   useStrapSwitchGuard,
 } from "@/components/strap/strap-switcher";
 import { cn } from "@/lib/utils";
+import { CLI_VERSION } from "@/packages/strap/src/constants";
 import {
   encodeSkillFile,
   fileBytes,
@@ -79,7 +80,7 @@ function DeviceSetup() {
   const [global, setGlobal] = useState(true);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
-  const command = `npx @bvdm/strap@0.2.0 skills sync --target ${target}${global ? " --global" : ""}`;
+  const command = `npx @bvdm/strap@${CLI_VERSION} skills sync --target ${target}${global ? " --global" : ""}`;
   return (
     <details className={cn(FRAME, "group mt-6")}>
       <summary className="flex cursor-pointer list-none items-center gap-3 p-4 font-medium focus-visible:outline-2 focus-visible:outline-[var(--strap-skills)]">
