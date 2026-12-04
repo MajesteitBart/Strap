@@ -122,7 +122,7 @@ Up to 20 retained versions can be restored in the app. A profile has 128 MiB
 for current bundles and saved versions; oldest history is removed first,
 while current skills remain intact. Browser folder imports require checking
 executable file settings; CLI publication preserves them. Bundles are limited to
-128 files and 2 MiB, with up to 250 skills per profile. Company members read
+512 files, 2 MiB per file, and 10 MiB per bundle, with up to 250 skills per profile. Company members read
 shared skills; owners and admins publish. MCP exposes strap_list_skills,
 strap_get_skill, strap_export_skill, and direct-grant-only strap_publish_skill.
 Skills never execute automatically or authorize secret access.

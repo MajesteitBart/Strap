@@ -108,7 +108,7 @@ test("maximum-size control-byte bundles fit JSON limits and preserve bytes", () 
     }
     const value = validateSkillBundle({ files });
     assert.equal(value.files.reduce((total, file) => total + fileBytes(file).length, 0), MAX_SKILL_BYTES);
-    assert.ok(Buffer.byteLength(JSON.stringify({ ...value, baseRevision: 0 })) < 6 * 1024 * 1024);
+    assert.ok(Buffer.byteLength(JSON.stringify({ ...value, baseRevision: 0 })) < 24 * 1024 * 1024);
     for (const original of files) {
       const encoded = value.files.find(file => file.path === original.path)!;
       assert.equal(encoded.encoding, original.path === "SKILL.md" ? "utf8" : "base64");

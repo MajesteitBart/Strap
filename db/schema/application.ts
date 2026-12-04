@@ -283,10 +283,10 @@ export const strap_skills = pgTable("strap_skills", {
       name: "strap_skills_updated_by_fkey"
     }).onDelete("set null"),
   unique("strap_skills_strap_id_name_key").on(table.strap_id, table.name),
-  check("strap_skills_byte_count_check", sql`(byte_count >= 1) AND (byte_count <= 2097152)`),
+  check("strap_skills_byte_count_check", sql`(byte_count >= 1) AND (byte_count <= 10485760)`),
   check("strap_skills_description_check", sql`(length(description) >= 1) AND (length(description) <= 1024)`),
   check("strap_skills_digest_check", sql`digest ~ '^[a-f0-9]{64}$'::text`),
-  check("strap_skills_files_check", sql`(jsonb_typeof(files) = 'array'::text) AND ((jsonb_array_length(files) >= 1) AND (jsonb_array_length(files) <= 128)) AND (octet_length((files)::text) <= 12582912)`),
+  check("strap_skills_files_check", sql`(jsonb_typeof(files) = 'array'::text) AND ((jsonb_array_length(files) >= 1) AND (jsonb_array_length(files) <= 512)) AND (octet_length((files)::text) <= 25165824)`),
   check("strap_skills_name_check", sql`(length(name) >= 1) AND (length(name) <= 64) AND (name ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text)`),
   check("strap_skills_revision_check", sql`revision > 0`),
 ]);

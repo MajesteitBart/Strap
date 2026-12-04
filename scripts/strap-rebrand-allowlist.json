@@ -455,7 +455,7 @@
       "file": "components/strap/skills-screen.tsx",
       "kind": "content",
       "occurrences": 4,
-      "fingerprint": "1556a6464bde51c6eed7ab220ec63e3991d2a2c41762b00b75694e0d7a54f618",
+      "fingerprint": "7d6010e81af2eab9f12e236e024e0cf57739ab55b816e8bb92e3974c098272ba",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -600,6 +600,15 @@
       "kind": "content",
       "occurrences": 647,
       "fingerprint": "82ddb4136b25b8432031399752e30505d764e073ab8cab27a391e98ea9e6ad27",
+      "decision": "history",
+      "category": "historical-schema",
+      "rationale": "Preserved forward-only schema history; rewriting would falsify repository history."
+    },
+    {
+      "file": "db/migrations/meta/0005_snapshot.json",
+      "kind": "content",
+      "occurrences": 647,
+      "fingerprint": "9328f8d87b2e33c0b970c68147649cacd807e07d388cf76dfa738be5a4dc775d",
       "decision": "history",
       "category": "historical-schema",
       "rationale": "Preserved forward-only schema history; rewriting would falsify repository history."

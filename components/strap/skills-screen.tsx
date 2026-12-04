@@ -25,11 +25,13 @@ import {
   useStrapSwitchGuard,
 } from "@/components/strap/strap-switcher";
 import { cn } from "@/lib/utils";
+import { CLI_VERSION } from "@/packages/strap/src/constants";
 import {
   encodeSkillFile,
   fileBytes,
   MAX_SKILL_BYTES,
   MAX_SKILL_FILES,
+  MAX_SKILL_JSON_BYTES,
   MAX_SKILL_LIBRARY_BYTES,
   MAX_SKILLS_PER_PROFILE,
   validateSkillBundle,
@@ -78,7 +80,7 @@ function DeviceSetup() {
   const [global, setGlobal] = useState(true);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
-  const command = `npx @bvdm/strap@0.2.0 skills sync --target ${target}${global ? " --global" : ""}`;
+  const command = `npx @bvdm/strap@${CLI_VERSION} skills sync --target ${target}${global ? " --global" : ""}`;
   return (
     <details className={cn(FRAME, "group mt-6")}>
       <summary className="flex cursor-pointer list-none items-center gap-3 p-4 font-medium focus-visible:outline-2 focus-visible:outline-[var(--strap-skills)]">
@@ -367,10 +369,10 @@ function SkillLibrary({
       if (
         files.length > MAX_SKILL_FILES ||
         Array.from(files).reduce((size, file) => size + file.size, 0) >
-          (json ? 12 * 1024 * 1024 : MAX_SKILL_BYTES)
+          (json ? MAX_SKILL_JSON_BYTES : MAX_SKILL_BYTES)
       )
         throw new Error(
-          "Choose one skill folder with up to 128 files and 2 MiB in total.",
+          `Choose one skill folder with up to ${MAX_SKILL_FILES} files and ${Math.round(MAX_SKILL_BYTES / (1024 * 1024))} MiB in total.`,
         );
       let bundle: SkillBundle;
       if (json) {
@@ -728,8 +730,9 @@ function SkillLibrary({
                   </p>
                 )}
                 <p className="mt-5 text-xs text-[var(--strap-text-secondary)]">
-                  Up to 128 files and 2 MiB per skill. Keep credentials in
-                  Vault.
+                  Up to {MAX_SKILL_FILES} files and{" "}
+                  {Math.round(MAX_SKILL_BYTES / (1024 * 1024))} MiB per skill.
+                  Keep credentials in Vault.
                 </p>
               </section>
             ) : (

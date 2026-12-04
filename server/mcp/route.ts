@@ -13,7 +13,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { isSkillPayloadBatch } from "@/lib/skill-tools";
 import { isVaultListingBatch } from "@/lib/vault-tools";
 import { recordCliAgentUsage, recordMcpClientUsage } from "@/lib/strap-backend";
-import { isRecord } from "@/packages/strap/src/skills/bundle";
+import { isRecord, MAX_SKILL_JSON_BYTES } from "@/packages/strap/src/skills/bundle";
 import { MCP_CORS_HEADERS } from "./constants";
 import { type JsonRpcRequest, type McpToolCallParams, resolveMcpAgentName } from "./protocol";
 import { getBearerToken, resolveMcpCredential, resolveMcpState } from "./auth";
@@ -104,7 +104,7 @@ export async function POST(request: Request) {
 
   let body: JsonRpcRequest | JsonRpcRequest[];
   try {
-    const parsed = await readBoundedJson(request, 12 * 1024 * 1024);
+    const parsed = await readBoundedJson(request, MAX_SKILL_JSON_BYTES);
     if (Array.isArray(parsed) ? !parsed.length || parsed.length > 64 || !parsed.every(isRecord) : !isRecord(parsed)) {
       return Response.json(
         { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Expected a JSON-RPC object or a batch of 1 to 64 objects." } },

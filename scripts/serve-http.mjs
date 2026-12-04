@@ -16,7 +16,7 @@ import { Readable } from "node:stream";
 import { brotliCompressSync, constants, createBrotliCompress, createGzip, gzipSync } from "node:zlib";
 
 // Room for full-state /api/app/state autosaves (up to 500 proposals and 500
-// activity entries with before/after content), 3 MiB avatars and 2 MiB skill
+// activity entries with before/after content), 3 MiB avatars and 10 MiB skill
 // bundles plus encoding overhead, while an unbounded upload is refused before
 // it reaches the app.
 export const DEFAULT_MAX_BODY_BYTES = 32 * 1024 * 1024;

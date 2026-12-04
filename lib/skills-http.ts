@@ -1,5 +1,5 @@
 import { SkillError } from "@/lib/skills";
-import { isRecord } from "@/packages/strap/src/skills/bundle";
+import { isRecord, MAX_SKILL_JSON_BYTES } from "@/packages/strap/src/skills/bundle";
 import { JsonBodyLimitError, readBoundedJson } from "@/lib/bounded-json";
 
 export const SKILL_NO_STORE = { "Cache-Control": "private, no-store" };
@@ -24,7 +24,7 @@ export function skillHttpError(error: unknown) {
 export async function readSkillBody(
   request: Request,
 ): Promise<Record<string, unknown>> {
-  const body = await readBoundedJson(request, 12 * 1024 * 1024);
+  const body = await readBoundedJson(request, MAX_SKILL_JSON_BYTES);
   if (!isRecord(body)) throw new SkillError("A JSON object is required.", 400);
   return body;
 }
