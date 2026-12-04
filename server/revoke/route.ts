@@ -1,6 +1,7 @@
 import { creed_mcp_clients } from "@/db/schema/application";
 import { getAgentIconKind } from "@/lib/agent-icon";
 import { serviceContext } from "@/lib/db/service";
+import { clientIpKey } from "@/lib/http/client-ip";
 import { getOAuthClient, revokeOAuthToken } from "@/lib/oauth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { and, eq, like, or } from "drizzle-orm";
@@ -16,10 +17,9 @@ export function OPTIONS() {
 }
 
 export async function POST(request: Request) {
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
   const verdict = checkRateLimit({
     scope: "oauth-revoke",
-    identifier: ip,
+    identifier: clientIpKey(request),
     limit: 30,
     windowMs: 60_000,
   });

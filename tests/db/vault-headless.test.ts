@@ -18,6 +18,7 @@ import * as grants from "../../lib/vault-grants.ts";
 import * as vaultTools from "../../lib/vault-tools.ts";
 import * as nodeCrypto from "node:crypto";
 import * as headlessKeys from "../../lib/db/repositories/headless-keys.ts";
+import * as clientIp from "../../lib/http/client-ip.ts";
 import { checkRateLimit } from "../../lib/rate-limit.ts";
 import { createTestDatabase, databaseTestsEnabled, sqlState } from "./harness.ts";
 
@@ -99,6 +100,7 @@ test("scoped Vault reveals enforce live Postgres permissions and audit before de
     "@/lib/vault-grants": grants,
     "@/lib/rate-limit": { checkRateLimit },
     "@/lib/env": { isDatabaseConfigured: () => true },
+    "@/lib/http/client-ip": clientIp,
     "@/lib/observability": { log: { warn: () => {} } },
   };
   dependencies["@/lib/strap-membership"] = loadModule("../../lib/strap-membership.ts", dependencies);
@@ -1042,7 +1044,8 @@ test("scoped Vault reveals enforce live Postgres permissions and audit before de
     assert.equal(response.status, 200);
     const [row] = await sql`select user_agent, ip_address from creed_audit_log where action='vault.secret_revealed' and metadata->>'keyId'=${created.metadata.id}`;
     assert.equal(row.user_agent, "u".repeat(512));
-    assert.equal(row.ip_address, "f".repeat(64));
+    // The client-written prefix is ignored; the trusted proxy hop is stored.
+    assert.equal(row.ip_address, "203.0.113.9");
   });
 
   await t.test("slow reveal bodies time out and open reveals per key are capped", async () => {

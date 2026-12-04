@@ -1,5 +1,5 @@
 import "./db-env.mts";
-import { createConnection } from "../lib/db/connection.ts";
+import { createConnection, sslModeFromEnv } from "../lib/db/connection.ts";
 import { exportSource, importSnapshot } from "../lib/db/migration.ts";
 import { validateMigrationTarget } from "../lib/db/migration-target.ts";
 
@@ -10,7 +10,7 @@ const targetUrl = process.env.DATABASE_URL;
 if (!sourceUrl || !targetUrl) throw new Error("STRAP_SOURCE_DATABASE_URL and DATABASE_URL are required.");
 const { apply, destination } = validateMigrationTarget(sourceUrl, targetUrl, process.argv.slice(2));
 const source = createConnection(sourceUrl, { sslCa: process.env.STRAP_SOURCE_DATABASE_SSL_CA });
-const target = createConnection(targetUrl, { sslCa: process.env.DATABASE_SSL_CA });
+const target = createConnection(targetUrl, { sslCa: process.env.DATABASE_SSL_CA, sslMode: sslModeFromEnv() });
 try {
   const snapshot = await exportSource(source);
   const counts = apply ? await importSnapshot(target, snapshot) : {
