@@ -231,11 +231,20 @@ function rejection(error: unknown): string {
   return message.replace(/^MCP error -?\d+:\s*/, "");
 }
 
+// Skill sync can wait out a 60-second Retry-After window inside the HTTP
+// transport when syncing up to 250 skills; keep the MCP request timeout well
+// above MAX_RETRY_AFTER_SECONDS (120s) so the SDK does not abort mid-backoff.
+export const SKILL_TOOL_TIMEOUT_MS = 180_000;
+
 export function mcpSkillRemote(client: Client): SkillRemote {
   async function call(name: string, args: Record<string, unknown>) {
     let result;
     try {
-      result = await client.callTool({ name, arguments: args });
+      result = await client.callTool(
+        { name, arguments: args },
+        undefined,
+        { timeout: SKILL_TOOL_TIMEOUT_MS },
+      );
     } catch (error) {
       throw new CliError(
         `The skill operation was rejected by Strap: ${rejection(error)}`,

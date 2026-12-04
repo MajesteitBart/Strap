@@ -35,14 +35,29 @@ export type CredentialSessionOptions = {
   skewSeconds?: number;
   lock?: FileLockOptions;
   /** Delay helper used when retrying HTTP 429 responses; injectable for tests. */
-  sleep?: (milliseconds: number) => Promise<void>;
+  sleep?: (milliseconds: number, signal?: AbortSignal | null) => Promise<void>;
   /** Maximum HTTP 429 retries per request before surfacing the 429 response. */
   maxRateLimitRetries?: number;
 };
 
 const MAX_RATE_LIMIT_RETRIES = 5;
 const MAX_RETRY_AFTER_SECONDS = 120;
-const defaultSleep = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+const defaultSleep = (milliseconds: number, signal?: AbortSignal | null) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, milliseconds);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 
 function parseRetryAfterSeconds(header: string | null, nowMs: number): number {
   if (!header) return 5;
@@ -79,7 +94,7 @@ export class CredentialSession {
   private readonly now: () => number;
   private readonly skewSeconds: number;
   private readonly lockOptions: FileLockOptions;
-  private readonly sleep: (milliseconds: number) => Promise<void>;
+  private readonly sleep: (milliseconds: number, signal?: AbortSignal | null) => Promise<void>;
   private readonly maxRateLimitRetries: number;
   private readonly flights = new Map<string, Promise<StoredTokens | undefined>>();
   private current: StoredTokens | undefined;
@@ -122,7 +137,7 @@ export class CredentialSession {
       }
       const retrySeconds = parseRetryAfterSeconds(response.headers.get("retry-after"), this.now());
       await response.body?.cancel().catch(() => undefined);
-      await this.sleep(retrySeconds * 1000);
+      await this.sleep(retrySeconds * 1000, init?.signal);
     }
   };
 

@@ -85,3 +85,27 @@ test("several concurrent waiters recovering one abandoned lock never overlap", a
   assert.equal(maximum, 1);
   assert.equal(completed, 6);
 });
+
+test("several concurrent waiters recovering an abandoned lock and abandoned reclaim file never overlap", async (context) => {
+  const lockPath = join(await useTemporaryConfig(context), "stale-reclaim-race.lock");
+  const deadPid = await exitedProcessId();
+  await writeFile(lockPath, JSON.stringify({ token: "abandoned-lock", pid: deadPid, host: hostname(), createdAt: Date.now() }));
+  await writeFile(
+    `${lockPath}.reclaim.abandoned-lock`,
+    JSON.stringify({ token: "abandoned-reclaimer", pid: deadPid, host: hostname(), createdAt: Date.now() }),
+  );
+  let active = 0;
+  let maximum = 0;
+  let completed = 0;
+  await Promise.all(Array.from({ length: 6 }, () =>
+    withFileLock(lockPath, async () => {
+      active += 1;
+      maximum = Math.max(maximum, active);
+      await pause(20);
+      active -= 1;
+      completed += 1;
+    }, { timeoutMs: 5_000, staleMs: 60_000, retryMs: 5 }),
+  ));
+  assert.equal(maximum, 1);
+  assert.equal(completed, 6);
+});

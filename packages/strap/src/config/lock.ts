@@ -48,7 +48,15 @@ async function readOwner(path: string): Promise<LockOwner | undefined> {
   return undefined;
 }
 
-async function inspectLock(path: string, staleMs: number): Promise<{ stale: boolean; owner?: LockOwner }> {
+function staleIdentity(owner: LockOwner | undefined, fallbackMtimeMs: number | undefined): string {
+  if (owner?.token) return owner.token.replace(/[^a-zA-Z0-9_-]/g, "");
+  return `mtime-${Math.trunc(fallbackMtimeMs ?? 0)}`;
+}
+
+async function inspectLock(
+  path: string,
+  staleMs: number,
+): Promise<{ stale: boolean; owner?: LockOwner; mtimeMs?: number }> {
   const owner = await readOwner(path);
   if (owner) {
     if (owner.host === hostname() && owner.pid !== process.pid && !processIsAlive(owner.pid)) {
@@ -58,7 +66,8 @@ async function inspectLock(path: string, staleMs: number): Promise<{ stale: bool
   }
   try {
     // The owner creates the file before writing to it, so judge an empty file by its age.
-    return { stale: Date.now() - (await stat(path)).mtimeMs > staleMs };
+    const mtimeMs = (await stat(path)).mtimeMs;
+    return { stale: Date.now() - mtimeMs > staleMs, mtimeMs };
   } catch (error) {
     if (isErrnoCode(error, "ENOENT")) return { stale: false };
     throw error;
@@ -83,39 +92,58 @@ async function createLockFile(path: string, owner: LockOwner): Promise<boolean> 
 }
 
 /**
- * Serializes stale-lock recovery behind an exclusive `.reclaim` sidecar so two
- * waiters can never both judge the same lock stale and move a live replacement
- * aside. Returns a release function when this process reclaimed and acquired
- * `path` directly.
+ * Serializes stale-lock recovery behind an exclusive sidecar keyed by the
+ * stale lock's exact identity (`${path}.reclaim.${staleId}`). Because each
+ * stale lock gets its own O_EXCL sidecar, two waiters seeing the same stale
+ * lock cannot both remove a live replacement, and recovering an abandoned
+ * `.reclaim.<staleId>` file is itself serialized behind a unique
+ * `.reclaim.<staleId>.<reclaimId>` sidecar.
  */
 async function tryReclaimStaleLock(
   path: string,
-  judged: LockOwner | undefined,
+  judged: { owner?: LockOwner; mtimeMs?: number },
   staleMs: number,
   nextOwner: LockOwner,
 ): Promise<(() => Promise<void>) | undefined> {
-  const reclaimPath = `${path}.reclaim`;
+  const staleId = staleIdentity(judged.owner, judged.mtimeMs);
+  const reclaimPath = `${path}.reclaim.${staleId}`;
   const reclaimOwner: LockOwner = { token: randomUUID(), pid: process.pid, host: hostname(), createdAt: Date.now() };
-  let claimedReclaim = await createLockFile(reclaimPath, reclaimOwner);
-  if (!claimedReclaim) {
-    // Only clear a crashed reclaim lock; otherwise let the current reclaimer finish.
+  let activeReclaimPath = reclaimPath;
+  let secondaryReclaimPath: string | undefined;
+
+  if (!(await createLockFile(reclaimPath, reclaimOwner))) {
+    // Another process already claimed recovery for this stale lock. Only step
+    // in if that reclaimer itself crashed or expired, serialized behind a
+    // unique sidecar keyed to the crashed reclaimer's identity.
     const reclaimState = await inspectLock(reclaimPath, Math.min(staleMs, 10_000));
     if (!reclaimState.stale) return undefined;
-    await rm(reclaimPath, { force: true }).catch(() => undefined);
-    claimedReclaim = await createLockFile(reclaimPath, reclaimOwner);
-    if (!claimedReclaim) return undefined;
+    const crashedReclaimId = staleIdentity(reclaimState.owner, reclaimState.mtimeMs);
+    secondaryReclaimPath = `${reclaimPath}.${crashedReclaimId}`;
+    if (!(await createLockFile(secondaryReclaimPath, reclaimOwner))) return undefined;
+    activeReclaimPath = secondaryReclaimPath;
+    // Re-verify the primary reclaim file still belongs to the crashed reclaimer.
+    const recheckedReclaim = await inspectLock(reclaimPath, Math.min(staleMs, 10_000));
+    if (!recheckedReclaim.stale || staleIdentity(recheckedReclaim.owner, recheckedReclaim.mtimeMs) !== crashedReclaimId) {
+      await releaseLock(secondaryReclaimPath, reclaimOwner.token).catch(() => undefined);
+      return undefined;
+    }
   }
+
   try {
     const rechecked = await inspectLock(path, staleMs);
-    if (!rechecked.stale) return undefined;
-    if (judged && rechecked.owner && rechecked.owner.token !== judged.token) return undefined;
+    if (!rechecked.stale || staleIdentity(rechecked.owner, rechecked.mtimeMs) !== staleId) {
+      return undefined;
+    }
     await rm(path, { force: true, maxRetries: 5, retryDelay: 20 });
+    if (secondaryReclaimPath) {
+      await rm(reclaimPath, { force: true, maxRetries: 5, retryDelay: 20 }).catch(() => undefined);
+    }
     if (await createLockFile(path, nextOwner)) {
       return () => releaseLock(path, nextOwner.token);
     }
     return undefined;
   } finally {
-    await releaseLock(reclaimPath, reclaimOwner.token).catch(() => undefined);
+    await releaseLock(activeReclaimPath, reclaimOwner.token).catch(() => undefined);
   }
 }
 
@@ -143,7 +171,7 @@ export async function acquireFileLock(path: string, options: FileLockOptions = {
     }
     const current = await inspectLock(path, staleMs);
     if (current.stale) {
-      const reclaimed = await tryReclaimStaleLock(path, current.owner, staleMs, owner);
+      const reclaimed = await tryReclaimStaleLock(path, current, staleMs, owner);
       if (reclaimed) return reclaimed;
       continue;
     }

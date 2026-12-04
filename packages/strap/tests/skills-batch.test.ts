@@ -23,7 +23,7 @@ import {
   syncSkills,
   type SyncResult,
 } from "../src/skills/sync.js";
-import { mcpSkillRemote, parseSkillsCommand } from "../src/skills/command.js";
+import { mcpSkillRemote, parseSkillsCommand, SKILL_TOOL_TIMEOUT_MS } from "../src/skills/command.js";
 import { bundleOf, memoryRemote, stored, tempRoot, writeSkill } from "./skill-fixtures.js";
 
 function byName(results: SyncResult[]) {
@@ -258,9 +258,12 @@ test("sync reads internal links when asked but never replaces a linked skill", a
 
 test("the profile limit is 250 skills in the CLI and in library responses", async () => {
   assert.equal(MAX_SKILLS_PER_PROFILE, 250);
+  assert.equal(SKILL_TOOL_TIMEOUT_MS, 180_000);
+  const seenTimeouts: number[] = [];
   const fakeClient = (count: number) =>
     ({
-      async callTool() {
+      async callTool(_params: unknown, _schema: unknown, options?: { timeout?: number }) {
+        if (options?.timeout !== undefined) seenTimeouts.push(options.timeout);
         return {
           content: [
             {
@@ -276,6 +279,7 @@ test("the profile limit is 250 skills in the CLI and in library responses", asyn
       },
     }) as unknown as Client;
   assert.equal((await mcpSkillRemote(fakeClient(250)).list()).skills.length, 250);
+  assert.deepEqual(seenTimeouts, [SKILL_TOOL_TIMEOUT_MS]);
   await assert.rejects(mcpSkillRemote(fakeClient(251)).list(), /Invalid skill library response/);
   const rejecting = {
     async callTool() {
