@@ -1238,7 +1238,7 @@
       "file": "lib/strap-backend/state-persist.ts",
       "kind": "content",
       "occurrences": 71,
-      "fingerprint": "84739417a81674822c7e080cabff9af35998a903291cfa2d29b280e949081bbe",
+      "fingerprint": "3c2c84d93926b20be4f318d0e4149d487a60da4e976b54d05f2f86c3b933e324",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
