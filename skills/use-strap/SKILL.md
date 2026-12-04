@@ -64,7 +64,7 @@ strap skills pull --target codex --global
 
 Use `--target claude` for Claude Code, omit `--global` for project scope, or use `--dir PATH` instead of target/global options for another client. Targets resolve to `.agents/skills` or `.claude/skills` under the project or home directory. Match the client's actual discovery directory.
 
-Each destination is bound to one server and profile by `.strap-skills.json`. Keep Personal and Company libraries in separate directories; for example, Personal globally and Company in a team project. An arbitrary custom directory needs client configuration to become discoverable. Use real directories: Strap rejects symlinks and junctions.
+Each destination is bound to one server and profile by `.strap-skills.json`. Keep Personal and Company libraries in separate directories; for example, Personal globally and Company in a team project. An arbitrary custom directory needs client configuration to become discoverable. Sync into real directories: Strap rejects symlinks and junctions there unless `--follow-internal-links` is passed and the link stays inside the directory. To serve several agents from one synced folder, run `strap skills link --targets claude,gemini` after syncing `~/.agents/skills`; it links each skill into those agents' folders and never replaces existing ones.
 
 `pull` downloads only. `sync` also publishes local edits to already managed skills; new folders need `push`. When publication is requested, preview with `strap skills sync --dry-run` using the intended target, or `strap skills push PATH --dry-run`, then apply the reviewed operation. Publishing requires a direct credential and a profile owner or Company admin; members can read and install.
 

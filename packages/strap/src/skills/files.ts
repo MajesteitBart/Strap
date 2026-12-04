@@ -6,6 +6,7 @@ import {
   open,
   readFile,
   readdir,
+  realpath,
   rename,
   rm,
   rmdir,
@@ -14,6 +15,7 @@ import {
 import {
   basename,
   dirname,
+  isAbsolute,
   join,
   parse,
   relative,
@@ -77,46 +79,171 @@ export async function assertSafePath(path: string): Promise<void> {
   }
 }
 
+export type ReadSkillOptions = {
+  /**
+   * Opt-in: follow symlinks and junctions whose real path stays strictly inside
+   * this directory. Links that leave it, or that reach hidden, dependency,
+   * cache, or credential paths, are still refused.
+   */
+  linkRoot?: string;
+};
+export type LocalSkill = {
+  bundle: SkillBundle;
+  /** True when reading the skill followed at least one internal link. */
+  linked: boolean;
+};
+
+/** True when child is strictly below parent (case-insensitive on Windows). */
+export function isInsidePath(parent: string, child: string): boolean {
+  const path = relative(parent, child);
+  return (
+    path !== "" &&
+    path !== ".." &&
+    !path.startsWith(`..${sep}`) &&
+    !isAbsolute(path)
+  );
+}
+
+/** Folders that belong to agent harnesses or Strap itself, never to skills. */
+export function isReservedSkillFolder(name: string): boolean {
+  return name.startsWith(".") || name.toLowerCase() === "synced";
+}
+
+const UNSAFE_LINK_SEGMENT =
+  /^(?:\..*|node_modules|__pycache__|credentials(?:\..*)?|id_(?:rsa|ed25519)(?:\..*)?)$/i;
+
+/** A resolved link target is acceptable when it stays below rootReal on a portable path. */
+export function isInternalLinkTarget(rootReal: string, real: string): boolean {
+  return (
+    isInsidePath(rootReal, real) &&
+    !relative(rootReal, real)
+      .split(sep)
+      .some((part) => UNSAFE_LINK_SEGMENT.test(part))
+  );
+}
+
+function assertInternalLink(rootReal: string, real: string, path: string) {
+  if (!isInsidePath(rootReal, real))
+    throw new Error(
+      `Refusing a link that leaves the skills directory ${rootReal}: ${path}`,
+    );
+  if (!isInternalLinkTarget(rootReal, real))
+    throw new Error(
+      `Refusing a link into a hidden, dependency, cache, or credential folder: ${path}`,
+    );
+}
+
+async function realpathOrExplain(path: string, label: string): Promise<string> {
+  try {
+    return await realpath(path);
+  } catch (error) {
+    if (isRecord(error) && (error.code === "ENOENT" || error.code === "ELOOP"))
+      throw new Error(`Refusing a broken or looping link: ${label}`);
+    throw error;
+  }
+}
+
+function formatBytes(bytes: number): string {
+  return bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(1)} MiB`
+    : `${Math.ceil(bytes / 1024)} KiB`;
+}
+
 export async function readSkillDirectory(
   directory: string,
   executables: string[] = [],
   expectedName = basename(directory),
+  options: ReadSkillOptions = {},
 ): Promise<SkillBundle | null> {
-  await assertSafePath(directory);
-  const info = await statOrNull(directory);
-  if (!info) return null;
+  return (
+    (await inspectSkillDirectory(directory, executables, expectedName, options))
+      ?.bundle ?? null
+  );
+}
+
+export async function inspectSkillDirectory(
+  directory: string,
+  executables: string[] = [],
+  expectedName = basename(directory),
+  options: ReadSkillOptions = {},
+): Promise<LocalSkill | null> {
+  const follow = options.linkRoot !== undefined;
+  let rootReal = "";
+  let start = directory;
+  let linked = false;
+  if (options.linkRoot !== undefined) {
+    const root = resolve(options.linkRoot);
+    const logical = resolve(directory);
+    if (!isInsidePath(root, logical))
+      throw new Error(`The skill must be inside ${root}: ${directory}`);
+    // The root holds the sync ledger, so it stays a real directory.
+    await assertSafePath(root);
+    if (!(await statOrNull(root))) return null;
+    rootReal = await realpath(root);
+    let current = root;
+    for (const part of relative(root, logical).split(sep)) {
+      current = join(current, part);
+      const info = await statOrNull(current);
+      if (!info) return null;
+      if (info.isSymbolicLink()) linked = true;
+    }
+    start = await realpathOrExplain(logical, basename(logical));
+    assertInternalLink(rootReal, start, basename(logical));
+  } else {
+    await assertSafePath(directory);
+    if (!(await statOrNull(directory))) return null;
+  }
+  const info = await lstat(start);
   if (!info.isDirectory())
     throw new Error(`Expected a skill directory: ${directory}`);
   const files = [];
   let total = 0;
   let visited = 0;
-  const pending = [""];
+  const seen = new Set([start]);
+  const pending = [{ prefix: "", folder: start }];
   while (pending.length) {
-    const prefix = pending.pop()!;
-    const entries = await readdir(join(directory, prefix), {
-      withFileTypes: true,
-    });
+    const { prefix, folder } = pending.pop()!;
+    const entries = await readdir(folder, { withFileTypes: true });
     for (const entry of entries) {
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
       // Validate before traversing: never collect hidden files or dependencies.
-      const absolute = join(directory, path);
       validateSkillPath(path);
+      if (follow && /^__pycache__$/i.test(entry.name))
+        throw new Error(`Remove the Python cache folder before publishing: ${path}`);
       if (++visited > MAX_SKILL_FILES * 4)
-        throw new Error("The skill has too many directories or files.");
-      await assertSafePath(absolute);
-      const info = await lstat(absolute);
+        throw new Error(
+          `The skill has more than ${MAX_SKILL_FILES * 4} files and folders.`,
+        );
+      let absolute = join(folder, entry.name);
+      if (!follow) await assertSafePath(absolute);
+      let info = await lstat(absolute);
+      if (info.isSymbolicLink()) {
+        if (!follow)
+          throw new Error(`Refusing a symlink or junction: ${absolute}`);
+        absolute = await realpathOrExplain(absolute, path);
+        assertInternalLink(rootReal, absolute, path);
+        linked = true;
+        info = await lstat(absolute);
+      }
       if (info.isDirectory()) {
-        pending.push(path);
+        if (seen.has(absolute))
+          throw new Error(`Linked folders form a loop at ${path}.`);
+        seen.add(absolute);
+        pending.push({ prefix: path, folder: absolute });
         continue;
       }
       if (!info.isFile() || info.nlink > 1)
         throw new Error(`Refusing a linked or special file: ${path}`);
-      if (
-        files.length >= MAX_SKILL_FILES ||
-        info.size > MAX_SKILL_FILE_BYTES ||
-        total + info.size > MAX_SKILL_BYTES
-      )
-        throw new Error("Skill bundle exceeds the file or size limit.");
+      if (files.length >= MAX_SKILL_FILES)
+        throw new Error(`The skill has more than ${MAX_SKILL_FILES} files.`);
+      if (info.size > MAX_SKILL_FILE_BYTES)
+        throw new Error(
+          `${path} is ${formatBytes(info.size)}. Each skill file is limited to ${formatBytes(MAX_SKILL_FILE_BYTES)}.`,
+        );
+      if (total + info.size > MAX_SKILL_BYTES)
+        throw new Error(
+          `The skill is larger than the ${formatBytes(MAX_SKILL_BYTES)} bundle limit (reached at ${path}).`,
+        );
       const handle = await open(
         absolute,
         constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
@@ -132,7 +259,11 @@ export async function readSkillDirectory(
           opened.size !== info.size
         )
           throw new Error(`Skill file changed while opening: ${path}`);
-        await assertSafePath(absolute);
+        if (follow) {
+          // The resolved file must still be itself: no link appeared on its path.
+          if ((await realpath(absolute)) !== absolute)
+            throw new Error(`Skill file changed while opening: ${path}`);
+        } else await assertSafePath(absolute);
         bytes = await handle.readFile();
         const after = await handle.stat();
         if (after.size !== opened.size || after.mtimeMs !== opened.mtimeMs)
@@ -152,7 +283,10 @@ export async function readSkillDirectory(
       );
     }
   }
-  return validateSkillBundle({ name: expectedName, files });
+  return {
+    bundle: validateSkillBundle({ name: expectedName, files }),
+    linked,
+  };
 }
 
 export async function readLedger(

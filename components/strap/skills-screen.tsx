@@ -30,6 +30,8 @@ import {
   fileBytes,
   MAX_SKILL_BYTES,
   MAX_SKILL_FILES,
+  MAX_SKILL_LIBRARY_BYTES,
+  MAX_SKILLS_PER_PROFILE,
   validateSkillBundle,
   validateSkillPath,
   type SkillBundle,
@@ -48,6 +50,7 @@ const STARTER =
   "---\nname: my-skill\ndescription: Describe when an agent should use this skill.\n---\n\n# My skill\n\nWrite the steps your agent should follow.\n";
 const FRAME =
   "rounded-sm border border-[var(--strap-frame)] bg-[var(--strap-surface)]";
+const LIBRARY_MIB = MAX_SKILL_LIBRARY_BYTES / (1024 * 1024);
 
 function download(name: string, value: unknown) {
   const url = URL.createObjectURL(
@@ -579,9 +582,9 @@ function SkillLibrary({
         <DeviceSetup />
         <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 font-mono text-[11px] text-[var(--strap-text-secondary)]">
           <span>{company ? "Company library" : "Personal library"}</span>
-          <span>{items.length} / 100 skills, including archived</span>
+          <span>{items.length} / {MAX_SKILLS_PER_PROFILE} skills, including archived</span>
           <span>Up to 20 versions per skill</span>
-          <span>{storageBytes === null ? "64 MiB per profile" : `${(storageBytes / 1048576).toFixed(1)} / 64 MiB, including history`}</span>
+          <span>{storageBytes === null ? `${LIBRARY_MIB} MiB per profile` : `${(storageBytes / 1048576).toFixed(1)} / ${LIBRARY_MIB} MiB, including history`}</span>
           {company && (
             <span>Members use skills. Owners and admins publish.</span>
           )}
@@ -813,7 +816,7 @@ function SkillLibrary({
                     <p className="mb-3 text-xs text-[var(--strap-text-secondary)]">
                       Restore loads an earlier version as a draft. Publishing
                       keeps the current version in history. Older history is removed
-                      first when the profile reaches its 64 MiB storage limit.
+                      first when the profile reaches its {LIBRARY_MIB} MiB storage limit.
                     </p>
                     {versions.map((version) => (
                       <div

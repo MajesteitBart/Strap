@@ -114,11 +114,15 @@ SKILL.md folder with scripts, references, and binary assets in /skills, or use
 strap skills push <directory>. Run strap skills sync --target codex --global
 on each device; use --target claude for Claude Code. The CLI rejects conflicting
 edits and preserves replaced copies outside the agent skill directory.
-Up to 20 retained versions can be restored in the app. A profile has 64 MiB
+strap skills push <directory> --all --skip-invalid publishes a whole skills
+folder and reports skipped skills with a reason. strap skills link keeps one
+canonical skills folder and links it into other agents' skill folders.
+New Personal profiles start with a setup-strap skill for device setup.
+Up to 20 retained versions can be restored in the app. A profile has 128 MiB
 for current bundles and saved versions; oldest history is removed first,
 while current skills remain intact. Browser folder imports require checking
 executable file settings; CLI publication preserves them. Bundles are limited to
-128 files and 2 MiB, with up to 100 skills per profile. Company members read
+128 files and 2 MiB, with up to 250 skills per profile. Company members read
 shared skills; owners and admins publish. MCP exposes strap_list_skills,
 strap_get_skill, strap_export_skill, and direct-grant-only strap_publish_skill.
 Skills never execute automatically or authorize secret access.

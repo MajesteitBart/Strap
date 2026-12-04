@@ -1,5 +1,7 @@
 import { callProcedure, type ProcedureName } from "@/lib/db/procedures";
 import { serviceContext } from "@/lib/db/service";
+import { log } from "@/lib/observability";
+import { seedSetupStrapSkill, type SetupSkillSeed } from "@/lib/setup-strap-skill";
 import {
   canonicalSkillContent,
   fileBytes,
@@ -126,4 +128,30 @@ export async function publishSkill(
       : null,
     p_archived: archived,
   })) as StoredSkill;
+}
+
+/** Add the built-in setup-strap skill when the library has none. Never overwrites. */
+export function ensureSetupStrapSkill(
+  userId: string,
+  strapId: string,
+): Promise<SetupSkillSeed> {
+  return seedSetupStrapSkill({
+    list: () => listSkills(userId, strapId),
+    publish: (bundle) => publishSkill(userId, strapId, bundle.name, 0, bundle),
+  });
+}
+
+/** Preload setup-strap for a Personal Strap. A failure never blocks provisioning. */
+export async function preloadSetupStrapSkill(
+  userId: string,
+  strapId: string,
+): Promise<void> {
+  try {
+    await ensureSetupStrapSkill(userId, strapId);
+  } catch (error) {
+    log.warn("skills.setup_strap_preload_failed", {
+      userId,
+      status: error instanceof SkillError ? error.status : undefined,
+    });
+  }
 }

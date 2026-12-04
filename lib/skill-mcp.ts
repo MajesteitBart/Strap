@@ -1,6 +1,10 @@
 import "server-only";
 import { getSkill, listSkills, publishSkill, SkillError } from "@/lib/skills";
-import { canPublishSkills, skillReadPayload } from "@/lib/skill-tools";
+import {
+  canPublishSkills,
+  SKILL_PUBLISH_RATE_LIMIT,
+  skillReadPayload,
+} from "@/lib/skill-tools";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export async function callSkillTool(
@@ -32,14 +36,18 @@ export async function callSkillTool(
         "Skill publishing requires direct access and a profile owner or Company admin.",
         403,
       );
+    // Sized for `strap skills push --all`, which waits and retries on this error.
     const limit = checkRateLimit({
       scope: "skill-publish",
       identifier: access.userId,
-      limit: 20,
+      limit: SKILL_PUBLISH_RATE_LIMIT,
       windowMs: 60_000,
     });
     if (!limit.ok)
-      throw new SkillError("Too many publications. Try again shortly.", 429);
+      throw new SkillError(
+        `Too many publications. Try again in ${limit.retryAfterSeconds} seconds.`,
+        429,
+      );
     return {
       skill: await publishSkill(
         access.userId,

@@ -374,7 +374,7 @@
       "file": "components/strap/skills-screen.tsx",
       "kind": "content",
       "occurrences": 4,
-      "fingerprint": "6fc3cc766adb57622ea2cf6db8c872a6e242c919b1a81b31967459dd5b615791",
+      "fingerprint": "1556a6464bde51c6eed7ab220ec63e3991d2a2c41762b00b75694e0d7a54f618",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -470,6 +470,15 @@
       "rationale": "Preserved forward-only schema history; rewriting would falsify repository history."
     },
     {
+      "file": "db/migrations/0004_raise_skill_limit.sql",
+      "kind": "content",
+      "occurrences": 3,
+      "fingerprint": "151e3b1bf31cd702ea8efa0cc7c05e567a40dc80c4f1fe41d23a9b326186bc2b",
+      "decision": "history",
+      "category": "historical-schema",
+      "rationale": "Preserved forward-only schema history; rewriting would falsify repository history."
+    },
+    {
       "file": "db/migrations/meta/0000_snapshot.json",
       "kind": "content",
       "occurrences": 632,
@@ -501,6 +510,15 @@
       "kind": "content",
       "occurrences": 647,
       "fingerprint": "9328f8d87b2e33c0b970c68147649cacd807e07d388cf76dfa738be5a4dc775d",
+      "decision": "history",
+      "category": "historical-schema",
+      "rationale": "Preserved forward-only schema history; rewriting would falsify repository history."
+    },
+    {
+      "file": "db/migrations/meta/0004_snapshot.json",
+      "kind": "content",
+      "occurrences": 647,
+      "fingerprint": "82ddb4136b25b8432031399752e30505d764e073ab8cab27a391e98ea9e6ad27",
       "decision": "history",
       "category": "historical-schema",
       "rationale": "Preserved forward-only schema history; rewriting would falsify repository history."
@@ -1076,7 +1094,7 @@
       "file": "lib/strap-context.ts",
       "kind": "content",
       "occurrences": 46,
-      "fingerprint": "d97889ece4c6a71f7b0aaa34839a549448208ff249bd75a8d2a0fa0105bafbd4",
+      "fingerprint": "21b1fb1d71285f92a75a3f26ce11103a21754cf23614739f1abb2671278d0dae",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -1643,7 +1661,7 @@
       "file": "packages/strap/README.md",
       "kind": "content",
       "occurrences": 4,
-      "fingerprint": "3b622936d9a6d81676a814bbc16d0844dc3b7be59c0d159d2f9caf2960c035e3",
+      "fingerprint": "6c22236bb81d100ec1a925bebf49f766caaafb16488bcc5df61fee679eb1bcfb",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
