@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clientIpFromHeaders, clientIpKey, clientIpOptionsFromEnv, normalizeIp } from "../lib/http/client-ip.ts";
+import { clientIpFromHeaders, clientIpKey, clientIpOptionsFromEnv, normalizeIp } from "../lib/http/client-ip-parse.ts";
 import { allowedOrigins, crossSiteRejection, isSameOriginRequest, needsSameOriginCheck } from "../lib/http/csrf.ts";
 import { contentSecurityPolicy, netlifyHeadersFile, securityHeaders } from "../lib/http/headers.ts";
 import { isRegistrableRedirectUri } from "../lib/oauth-redirect-uris.ts";

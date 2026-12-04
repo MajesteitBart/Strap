@@ -30,6 +30,7 @@ import {
   MAX_SKILL_BYTES,
   MAX_SKILL_FILE_BYTES,
   MAX_SKILL_FILES,
+  MAX_SKILLS_PER_PROFILE,
   validateSkillBundle,
   validateSkillName,
   validateSkillPath,
@@ -50,6 +51,11 @@ export type SyncLedger = {
   skills: Record<string, SyncEntry>;
 };
 const LEDGER = ".strap-skills.json";
+// Common upper bound for reading and writing the sync ledger: scales with the
+// supported skill count, per-skill file cap, and 240-character path limit so a
+// full 250-skill library with executable scripts always round-trips cleanly.
+const MAX_LEDGER_ENTRY_BYTES = MAX_SKILL_FILES * 256 + 512;
+export const MAX_LEDGER_BYTES = MAX_SKILLS_PER_PROFILE * MAX_LEDGER_ENTRY_BYTES + 4096;
 
 export function skillDigest(bundle: SkillBundle): string {
   return createHash("sha256")
@@ -199,10 +205,11 @@ export async function inspectSkillDirectory(
   const files = [];
   let total = 0;
   let visited = 0;
-  const seen = new Set([start]);
-  const pending = [{ prefix: "", folder: start }];
+  // Track resolved ancestors per traversal branch so sibling directory aliases
+  // inside the root are allowed while genuine ancestor cycles are rejected.
+  const pending = [{ prefix: "", folder: start, ancestors: new Set([start]) }];
   while (pending.length) {
-    const { prefix, folder } = pending.pop()!;
+    const { prefix, folder, ancestors } = pending.pop()!;
     const entries = await readdir(folder, { withFileTypes: true });
     for (const entry of entries) {
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
@@ -226,10 +233,11 @@ export async function inspectSkillDirectory(
         info = await lstat(absolute);
       }
       if (info.isDirectory()) {
-        if (seen.has(absolute))
+        if (ancestors.has(absolute))
           throw new Error(`Linked folders form a loop at ${path}.`);
-        seen.add(absolute);
-        pending.push({ prefix: path, folder: absolute });
+        const nextAncestors = new Set(ancestors);
+        nextAncestors.add(absolute);
+        pending.push({ prefix: path, folder: absolute, ancestors: nextAncestors });
         continue;
       }
       if (!info.isFile() || info.nlink > 1)
@@ -297,7 +305,7 @@ export async function readLedger(
   await assertSafePath(join(root, LEDGER));
   const info = await statOrNull(join(root, LEDGER));
   if (!info) return { version: 1, server, strapId, skills: {} };
-  if (!info.isFile() || info.nlink > 1 || info.size > 128 * 1024)
+  if (!info.isFile() || info.nlink > 1 || info.size > MAX_LEDGER_BYTES)
     throw new Error("Invalid skill sync ledger.");
   const value: unknown = JSON.parse(await readFile(join(root, LEDGER), "utf8"));
   if (
@@ -333,8 +341,12 @@ export async function saveLedger(
   ledger: SyncLedger,
 ): Promise<void> {
   await assertSafePath(join(root, LEDGER));
+  const serialized = JSON.stringify(ledger, null, 2) + "\n";
+  if (Buffer.byteLength(serialized, "utf8") > MAX_LEDGER_BYTES) {
+    throw new Error("Skill sync ledger exceeds the maximum supported size.");
+  }
   const temporary = join(root, `${LEDGER}.${randomUUID()}.tmp`);
-  await writeFile(temporary, JSON.stringify(ledger, null, 2) + "\n", {
+  await writeFile(temporary, serialized, {
     flag: "wx",
     mode: 0o600,
   });

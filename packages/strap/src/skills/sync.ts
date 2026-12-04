@@ -103,12 +103,27 @@ function ledgerEntry(ledger: SyncLedger, name: string) {
   return Object.hasOwn(ledger.skills, name) ? ledger.skills[name] : undefined;
 }
 
-/** Seconds to wait when the server rate-limited a publication, otherwise undefined. */
+/** Seconds to wait when the server rate-limited a skill call (read or write), otherwise undefined. */
 export function publishRetryDelay(error: unknown): number | undefined {
   const message = messageOf(error);
-  if (!/Too many publications/i.test(message)) return undefined;
+  if (!/Too many (?:publications|requests)|HTTP\s*429|\b429\b/i.test(message)) return undefined;
   const seconds = Number(/(\d+)\s*seconds?/i.exec(message)?.[1] ?? 30);
   return Math.min(Math.max(seconds, 1), 120);
+}
+
+async function withRateLimitRetry<T>(
+  operation: () => Promise<T>,
+  pause: Wait,
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      const delay = publishRetryDelay(error);
+      if (delay === undefined || attempt >= 10) throw error;
+      await pause(delay * 1000);
+    }
+  }
 }
 
 async function publishWithRetry(
@@ -117,15 +132,7 @@ async function publishWithRetry(
   baseRevision: number,
   pause: Wait,
 ): Promise<StoredSkill> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await remote.publish(bundle, baseRevision);
-    } catch (error) {
-      const delay = publishRetryDelay(error);
-      if (delay === undefined || attempt >= 10) throw error;
-      await pause(delay * 1000);
-    }
-  }
+  return withRateLimitRetry(() => remote.publish(bundle, baseRevision), pause);
 }
 
 const LINKED_WRITE =
@@ -147,7 +154,8 @@ export async function syncSkills(input: {
     ? { linkRoot: root }
     : {};
   const run = async () => {
-    const library = await input.remote.list();
+    const pause = input.wait ?? wait;
+    const library = await withRateLimitRetry(() => input.remote.list(), pause);
     const ledger = await readLedger(root, input.server, library.strapId);
     const selected = input.name
       ? library.skills.filter(
@@ -161,7 +169,7 @@ export async function syncSkills(input: {
     for (const item of selected) {
       const name = validateSkillName(item.name);
       const remote = verifyRemote(
-        await input.remote.get(name),
+        await withRateLimitRetry(() => input.remote.get(name), pause),
         library.strapId,
         name,
       );
@@ -362,7 +370,8 @@ export async function pushSkills(input: {
     ? { linkRoot: root }
     : {};
   const run = async (): Promise<SyncResult[]> => {
-    const library = await input.remote.list();
+    const pause = input.wait ?? wait;
+    const library = await withRateLimitRetry(() => input.remote.list(), pause);
     if (!library.canManage)
       throw new Error(
         "Publishing needs a direct connection and profile owner or Company admin.",
@@ -409,7 +418,11 @@ export async function pushSkills(input: {
       if (!local) continue;
       const existing = library.skills.find((skill) => skill.name === name);
       const remote = existing
-        ? verifyRemote(await input.remote.get(name), library.strapId, name)
+        ? verifyRemote(
+            await withRateLimitRetry(() => input.remote.get(name), pause),
+            library.strapId,
+            name,
+          )
         : null;
       plans.push({
         ...planPush(name, skillDigest(local.bundle), remote, base),

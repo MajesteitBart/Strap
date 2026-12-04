@@ -151,3 +151,23 @@ test("parses only delta-seconds Retry-After values and caps them", () => {
   assert.equal(parseRetryAfter("Wed, 21 Oct 2026 07:28:00 GMT"), undefined);
   assert.equal(parseRetryAfter(null), undefined);
 });
+
+test("device polling backs off after connection timeouts per RFC 8628 section 3.5", async (context) => {
+  await useTemporaryConfig(context);
+  const strap = await startFakeStrap(context);
+  const clock = virtualClock();
+  let tokenAttempts = 0;
+  const flakyFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.endsWith("/token")) {
+      tokenAttempts += 1;
+      if (tokenAttempts <= 2) {
+        throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+      }
+    }
+    return fetch(input, init);
+  };
+  await deviceLogin(strap.mcpUrl, { ...clock, fetchFn: flakyFetch, write: () => undefined });
+  assert.equal(tokenAttempts, 3);
+  assert.deepEqual(clock.sleeps, [5_000, 10_000, 15_000]);
+});

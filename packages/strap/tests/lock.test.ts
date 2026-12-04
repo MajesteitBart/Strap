@@ -65,3 +65,23 @@ test("release leaves a lock that another holder now owns", async (context) => {
   await release();
   assert.equal(await readFile(lockPath, "utf8"), replacement);
 });
+
+test("several concurrent waiters recovering one abandoned lock never overlap", async (context) => {
+  const lockPath = join(await useTemporaryConfig(context), "stale-race.lock");
+  const deadPid = await exitedProcessId();
+  await writeFile(lockPath, JSON.stringify({ token: "abandoned", pid: deadPid, host: hostname(), createdAt: Date.now() }));
+  let active = 0;
+  let maximum = 0;
+  let completed = 0;
+  await Promise.all(Array.from({ length: 6 }, () =>
+    withFileLock(lockPath, async () => {
+      active += 1;
+      maximum = Math.max(maximum, active);
+      await pause(20);
+      active -= 1;
+      completed += 1;
+    }, { timeoutMs: 5_000, staleMs: 60_000, retryMs: 5 }),
+  ));
+  assert.equal(maximum, 1);
+  assert.equal(completed, 6);
+});

@@ -34,7 +34,7 @@ test("pool size defaults to one on serverless platforms and ten on a long-runnin
 });
 
 test("TLS can be turned off only by DATABASE_SSL_MODE=disable", async () => {
-  assert.equal(sslModeFromEnv({}), "verify-full");
+  assert.equal(sslModeFromEnv({}), undefined);
   assert.equal(sslModeFromEnv({ DATABASE_SSL_MODE: "verify-full" }), "verify-full");
   assert.equal(sslModeFromEnv({ DATABASE_SSL_MODE: "DISABLE" }), "disable");
   for (const value of ["require", "prefer", "allow", "off"]) {
@@ -57,5 +57,16 @@ test("TLS can be turned off only by DATABASE_SSL_MODE=disable", async () => {
     assert.equal(hosted.options.max, 10);
   } finally {
     await hosted.end();
+  }
+
+  // Local hosts default to plaintext only when DATABASE_SSL_MODE is unset; explicit verify-full forces TLS.
+  const localDefault = createConnection("postgres://user:password@postgres:5432/strap", connectionOptionsFromEnv({}));
+  const localVerified = createConnection("postgres://user:password@postgres:5432/strap", connectionOptionsFromEnv({ DATABASE_SSL_MODE: "verify-full" }));
+  try {
+    assert.equal(localDefault.options.ssl, false);
+    assert.deepEqual(localVerified.options.ssl, { rejectUnauthorized: true });
+  } finally {
+    await localDefault.end();
+    await localVerified.end();
   }
 });

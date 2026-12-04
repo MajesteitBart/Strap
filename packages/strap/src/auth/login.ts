@@ -40,17 +40,26 @@ export async function browserLogin(
 ): Promise<"authorized" | "browser_unavailable"> {
   const fetchFn = withRequestTimeout(options.fetchFn ?? fetch);
   const callback = await createCallbackListener(options.callbackTimeoutMs);
+  const provider = new StrapOAuthProvider(serverUrl, callback.redirectUrl, Boolean(options.quiet), options.openBrowser ?? openInBrowser);
   try {
-    const provider = new StrapOAuthProvider(serverUrl, callback.redirectUrl, Boolean(options.quiet), options.openBrowser ?? openInBrowser);
     await provider.load();
     const started = await auth(provider, { serverUrl, fetchFn });
     if (started === "AUTHORIZED") return "authorized";
     if (provider.browserLaunchFailed) return "browser_unavailable";
-    const received = await callback.waitForCallback();
+    const callbackPromise = callback.waitForCallback();
+    // Avoid unhandled rejection if the launcher exits nonzero before the callback arrives.
+    callbackPromise.catch(() => undefined);
+    const race = await Promise.race([
+      callbackPromise.then((received) => ({ kind: "callback" as const, received })),
+      provider.waitForBrowserLaunchFailure().then(() => ({ kind: "launch_failed" as const })),
+    ]);
+    if (race.kind === "launch_failed") return "browser_unavailable";
+    const received = race.received;
     assertValidOAuthState(received.state, provider.expectedState());
     await auth(provider, { serverUrl, authorizationCode: received.code, fetchFn });
     return "authorized";
   } finally {
+    provider.disposeLauncher();
     await callback.close();
   }
 }

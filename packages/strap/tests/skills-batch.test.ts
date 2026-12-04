@@ -4,7 +4,18 @@ import { access, mkdir, open, readFile, symlink, writeFile } from "node:fs/promi
 import { join } from "node:path";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { MAX_SKILLS_PER_PROFILE } from "../src/skills/bundle.js";
-import { inspectSkillDirectory, readSkillDirectory, skillDigest } from "../src/skills/files.js";
+import {
+  inspectSkillDirectory,
+  MAX_LEDGER_BYTES,
+  readLedger,
+  readSkillDirectory,
+  saveLedger,
+  skillDigest,
+  type SyncLedger,
+} from "../src/skills/files.js";
+import { deviceLogin } from "../src/auth/device.js";
+import { connectStrap } from "../src/mcp/client.js";
+import { startFakeStrap, useTemporaryConfig, virtualClock } from "./helpers/fake-strap.js";
 import {
   publishRetryDelay,
   pushSkill,
@@ -317,4 +328,143 @@ test("CLI options for batch push, links, and bootstrap parse strictly", () => {
     ["sync", "--link"],
   ])
     assert.throws(() => parseSkillsCommand(args, home), args.join(" "));
+});
+
+test("a 250-skill ledger with multiple executable paths writes and reads back cleanly", async (t) => {
+  const root = join(await tempRoot(t), "skills");
+  await mkdir(root, { recursive: true });
+  const digest = "a".repeat(64);
+  const ledger: SyncLedger = { version: 1, server: "https://strap.example/mcp", strapId: "profile-a", skills: {} };
+  for (let i = 0; i < MAX_SKILLS_PER_PROFILE; i += 1) {
+    const name = `skill-${String(i).padStart(3, "0")}`;
+    ledger.skills[name] = {
+      revision: 1,
+      digest,
+      executables: Array.from({ length: 8 }, (_, j) => `scripts/run-task-${j}-for-${name}.sh`),
+      archived: false,
+    };
+  }
+  const size = Buffer.byteLength(JSON.stringify(ledger, null, 2) + "\n", "utf8");
+  assert.ok(size > 128 * 1024, `expected ledger > 128 KiB, got ${size}`);
+  assert.ok(size <= MAX_LEDGER_BYTES);
+  await saveLedger(root, ledger);
+  const reloaded = await readLedger(root, "https://strap.example/mcp", "profile-a");
+  assert.equal(Object.keys(reloaded.skills).length, MAX_SKILLS_PER_PROFILE);
+  assert.equal(reloaded.skills["skill-249"]?.executables.length, 8);
+});
+
+test("follow-internal-links permits sibling directory aliases while still rejecting ancestor loops", async (t) => {
+  const root = join(await tempRoot(t), "skills");
+  const skill = join(root, "aliased-skill");
+  await mkdir(join(skill, "scripts"), { recursive: true });
+  await writeFile(
+    join(skill, "SKILL.md"),
+    "---\nname: aliased-skill\ndescription: Skill with a sibling directory alias.\n---\n\n# Aliased\n",
+  );
+  await writeFile(join(skill, "scripts", "run.sh"), "#!/bin/sh\necho ok\n");
+  // Sibling alias: tools -> scripts (not an ancestor cycle).
+  await symlink(join(skill, "scripts"), join(skill, "tools"), "junction");
+
+  const inspected = await inspectSkillDirectory(skill, [], "aliased-skill", { linkRoot: root });
+  assert.ok(inspected);
+  assert.equal(inspected.linked, true);
+  const paths = inspected.bundle.files.map((file) => file.path).sort();
+  assert.deepEqual(paths, ["SKILL.md", "scripts/run.sh", "tools/run.sh"]);
+
+  // Ancestor loop inside the same tree must still fail.
+  await symlink(skill, join(skill, "scripts", "back-to-root"), "junction");
+  await assert.rejects(
+    inspectSkillDirectory(skill, [], "aliased-skill", { linkRoot: root }),
+    /loop/,
+  );
+});
+
+test("syncing a full 250-skill library through MCP survives HTTP 429 rate limits", async (t) => {
+  await useTemporaryConfig(t);
+  const root = join(await tempRoot(t), "skills");
+  const library = new Map(
+    Array.from({ length: MAX_SKILLS_PER_PROFILE }, (_, i) => {
+      const name = `skill-${String(i).padStart(3, "0")}`;
+      return [name, stored(bundleOf(name), 1)] as const;
+    }),
+  );
+  let windowCount = 0;
+  let rateLimitHits = 0;
+  const sleeps: number[] = [];
+  const strap = await startFakeStrap(t);
+  await deviceLogin(strap.mcpUrl, { ...virtualClock(), write: () => undefined });
+
+  // Intercept MCP POST calls with a strict 120-request window that resets when the CLI waits out Retry-After.
+  const throttledFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url === strap.mcpUrl && init?.method === "POST") {
+      windowCount += 1;
+      if (windowCount > 120) {
+        rateLimitHits += 1;
+        return new Response(JSON.stringify({ error: "Too many requests." }), {
+          status: 429,
+          headers: { "Content-Type": "application/json", "Retry-After": "1" },
+        });
+      }
+      const rpc = JSON.parse(String(init.body ?? "{}")) as {
+        id?: number | string;
+        method?: string;
+        params?: { name?: string; arguments?: { name?: string } };
+      };
+      if (rpc.method === "tools/call") {
+        const toolName = rpc.params?.name;
+        if (toolName === "strap_list_skills") {
+          return Response.json({
+            jsonrpc: "2.0",
+            id: rpc.id,
+            result: {
+              content: [{
+                type: "text",
+                text: JSON.stringify({
+                  strapId: "profile-a",
+                  canManage: true,
+                  skills: [...library.values()].map((skill) => ({ name: skill.name, archived: false })),
+                }),
+              }],
+            },
+          });
+        }
+        if (toolName === "strap_export_skill") {
+          const skill = library.get(String(rpc.params?.arguments?.name ?? ""));
+          return Response.json({
+            jsonrpc: "2.0",
+            id: rpc.id,
+            result: { content: [{ type: "text", text: JSON.stringify({ skill }) }] },
+          });
+        }
+      }
+    }
+    return fetch(input, init);
+  };
+
+  const connection = await connectStrap(strap.mcpUrl, {
+    fetchFn: throttledFetch,
+    session: {
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        windowCount = 0;
+      },
+    },
+  });
+  try {
+    const results = await syncSkills({
+      root,
+      server: strap.mcpUrl,
+      remote: mcpSkillRemote(connection.client),
+      push: false,
+      dryRun: true,
+      wait: async () => undefined,
+    });
+    assert.equal(results.length, MAX_SKILLS_PER_PROFILE);
+    assert.ok(results.every((entry) => entry.action === "install"));
+    assert.ok(rateLimitHits >= 2, `expected at least 2 rate-limit windows for 250 skills, got ${rateLimitHits}`);
+    assert.equal(sleeps.length, rateLimitHits);
+  } finally {
+    await connection.close();
+  }
 });

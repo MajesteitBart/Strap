@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { link, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import { hostname } from "node:os";
 import { dirname } from "node:path";
 import { CliError } from "../errors.js";
@@ -65,21 +65,58 @@ async function inspectLock(path: string, staleMs: number): Promise<{ stale: bool
   }
 }
 
-async function breakStaleLock(path: string, judged: LockOwner | undefined): Promise<void> {
-  const aside = `${path}.${randomUUID()}.stale`;
+async function createLockFile(path: string, owner: LockOwner): Promise<boolean> {
   try {
-    await rename(path, aside);
+    const handle = await open(path, "wx", 0o600);
+    try {
+      await handle.writeFile(JSON.stringify(owner));
+    } finally {
+      await handle.close();
+    }
+    return true;
   } catch (error) {
-    if (isErrnoCode(error, "ENOENT", "EPERM", "EACCES", "EBUSY")) return;
+    // Windows reports EPERM while a deleted lock file is still closing.
+    const contended = isErrnoCode(error, "EEXIST") || (process.platform === "win32" && isErrnoCode(error, "EPERM", "EACCES", "EBUSY"));
+    if (contended) return false;
     throw error;
   }
-  const moved = await readOwner(aside);
-  if (moved && moved.token !== judged?.token) {
-    // Another process took the lock between the check and the rename. Put it back
-    // unless someone already holds the path again; link never overwrites.
-    await link(aside, path).catch(() => undefined);
+}
+
+/**
+ * Serializes stale-lock recovery behind an exclusive `.reclaim` sidecar so two
+ * waiters can never both judge the same lock stale and move a live replacement
+ * aside. Returns a release function when this process reclaimed and acquired
+ * `path` directly.
+ */
+async function tryReclaimStaleLock(
+  path: string,
+  judged: LockOwner | undefined,
+  staleMs: number,
+  nextOwner: LockOwner,
+): Promise<(() => Promise<void>) | undefined> {
+  const reclaimPath = `${path}.reclaim`;
+  const reclaimOwner: LockOwner = { token: randomUUID(), pid: process.pid, host: hostname(), createdAt: Date.now() };
+  let claimedReclaim = await createLockFile(reclaimPath, reclaimOwner);
+  if (!claimedReclaim) {
+    // Only clear a crashed reclaim lock; otherwise let the current reclaimer finish.
+    const reclaimState = await inspectLock(reclaimPath, Math.min(staleMs, 10_000));
+    if (!reclaimState.stale) return undefined;
+    await rm(reclaimPath, { force: true }).catch(() => undefined);
+    claimedReclaim = await createLockFile(reclaimPath, reclaimOwner);
+    if (!claimedReclaim) return undefined;
   }
-  await rm(aside, { force: true }).catch(() => undefined);
+  try {
+    const rechecked = await inspectLock(path, staleMs);
+    if (!rechecked.stale) return undefined;
+    if (judged && rechecked.owner && rechecked.owner.token !== judged.token) return undefined;
+    await rm(path, { force: true, maxRetries: 5, retryDelay: 20 });
+    if (await createLockFile(path, nextOwner)) {
+      return () => releaseLock(path, nextOwner.token);
+    }
+    return undefined;
+  } finally {
+    await releaseLock(reclaimPath, reclaimOwner.token).catch(() => undefined);
+  }
 }
 
 async function releaseLock(path: string, token: string): Promise<void> {
@@ -101,22 +138,13 @@ export async function acquireFileLock(path: string, options: FileLockOptions = {
   const started = Date.now();
   for (let attempt = 0; ; attempt += 1) {
     const owner: LockOwner = { token: randomUUID(), pid: process.pid, host: hostname(), createdAt: Date.now() };
-    try {
-      const handle = await open(path, "wx", 0o600);
-      try {
-        await handle.writeFile(JSON.stringify(owner));
-      } finally {
-        await handle.close();
-      }
+    if (await createLockFile(path, owner)) {
       return () => releaseLock(path, owner.token);
-    } catch (error) {
-      // Windows reports EPERM while a deleted lock file is still closing.
-      const contended = isErrnoCode(error, "EEXIST") || (process.platform === "win32" && isErrnoCode(error, "EPERM", "EACCES", "EBUSY"));
-      if (!contended) throw error;
     }
     const current = await inspectLock(path, staleMs);
     if (current.stale) {
-      await breakStaleLock(path, current.owner);
+      const reclaimed = await tryReclaimStaleLock(path, current.owner, staleMs, owner);
+      if (reclaimed) return reclaimed;
       continue;
     }
     if (Date.now() - started >= timeoutMs) {

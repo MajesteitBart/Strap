@@ -34,7 +34,29 @@ export type CredentialSessionOptions = {
   now?: () => number;
   skewSeconds?: number;
   lock?: FileLockOptions;
+  /** Delay helper used when retrying HTTP 429 responses; injectable for tests. */
+  sleep?: (milliseconds: number) => Promise<void>;
+  /** Maximum HTTP 429 retries per request before surfacing the 429 response. */
+  maxRateLimitRetries?: number;
 };
+
+const MAX_RATE_LIMIT_RETRIES = 5;
+const MAX_RETRY_AFTER_SECONDS = 120;
+const defaultSleep = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+
+function parseRetryAfterSeconds(header: string | null, nowMs: number): number {
+  if (!header) return 5;
+  const trimmed = header.trim();
+  if (/^\d+$/.test(trimmed)) {
+    return Math.min(Math.max(Number(trimmed), 1), MAX_RETRY_AFTER_SECONDS);
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    const seconds = Math.ceil((dateMs - nowMs) / 1000);
+    return Math.min(Math.max(seconds, 1), MAX_RETRY_AFTER_SECONDS);
+  }
+  return 5;
+}
 
 /** Credentials whose refresh token no longer works: drop the tokens, and the client too if the server forgot it. */
 function withoutDeadTokens(credential: StoredCredential, forgetClient: boolean): StoredCredential {
@@ -57,6 +79,8 @@ export class CredentialSession {
   private readonly now: () => number;
   private readonly skewSeconds: number;
   private readonly lockOptions: FileLockOptions;
+  private readonly sleep: (milliseconds: number) => Promise<void>;
+  private readonly maxRateLimitRetries: number;
   private readonly flights = new Map<string, Promise<StoredTokens | undefined>>();
   private current: StoredTokens | undefined;
   private server: Promise<AuthorizationServer> | undefined;
@@ -70,6 +94,8 @@ export class CredentialSession {
     this.now = options.now ?? Date.now;
     this.skewSeconds = options.skewSeconds ?? TOKEN_REFRESH_SKEW_SECONDS;
     this.lockOptions = { ...REFRESH_LOCK, ...options.lock };
+    this.sleep = options.sleep ?? defaultSleep;
+    this.maxRateLimitRetries = options.maxRateLimitRetries ?? MAX_RATE_LIMIT_RETRIES;
   }
 
   /** The access token to send, renewed first when it expires within the skew window. Undefined when signed out. */
@@ -87,8 +113,20 @@ export class CredentialSession {
     return tokens && tokens.access_token !== rejected ? tokens.access_token : undefined;
   }
 
-  /** fetch for the MCP transport: adds the bearer token and retries once with renewed credentials after a 401. */
+  /** fetch for the MCP transport: adds the bearer token, retries once on 401 with renewed credentials, and waits out HTTP 429 rate limits. */
   readonly fetch: FetchLike = async (url, init) => {
+    for (let rateAttempt = 0; ; rateAttempt += 1) {
+      const response = await this.fetchWithAuth(url, init);
+      if (response.status !== 429 || rateAttempt >= this.maxRateLimitRetries) {
+        return response;
+      }
+      const retrySeconds = parseRetryAfterSeconds(response.headers.get("retry-after"), this.now());
+      await response.body?.cancel().catch(() => undefined);
+      await this.sleep(retrySeconds * 1000);
+    }
+  };
+
+  private async fetchWithAuth(url: string | URL, init: RequestInit | undefined): Promise<Response> {
     const token = await this.accessToken();
     const response = await this.send(url, withBearer(init, token));
     if (response.status !== 401) return response;
@@ -101,7 +139,7 @@ export class CredentialSession {
       throw new SignInRequiredError();
     }
     return retried;
-  };
+  }
 
   /** fetch rejects with a TypeError when the server cannot be reached; name the server and the cause. */
   private async send(url: string | URL, init: RequestInit): Promise<Response> {

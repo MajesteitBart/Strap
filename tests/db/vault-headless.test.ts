@@ -18,7 +18,7 @@ import * as grants from "../../lib/vault-grants.ts";
 import * as vaultTools from "../../lib/vault-tools.ts";
 import * as nodeCrypto from "node:crypto";
 import * as headlessKeys from "../../lib/db/repositories/headless-keys.ts";
-import * as clientIp from "../../lib/http/client-ip.ts";
+import * as clientIp from "../../lib/http/client-ip-parse.ts";
 import { checkRateLimit } from "../../lib/rate-limit.ts";
 import { createTestDatabase, databaseTestsEnabled, sqlState } from "./harness.ts";
 

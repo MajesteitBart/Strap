@@ -6,10 +6,17 @@ import { loadCredential, updateCredential, type StoredCredential } from "../conf
 import { cliClientMetadata } from "./discovery.js";
 import { readStoredClient, withTokenMetadata } from "./tokens.js";
 
-export type OpenBrowser = (url: string) => Promise<void>;
+export type BrowserLauncherHandle = {
+  exitCode: number | null;
+  once(event: "error", listener: (error: Error) => void): unknown;
+  once(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
+  off(event: "error", listener: (error: Error) => void): unknown;
+  off(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
+};
+export type OpenBrowser = (url: string) => Promise<BrowserLauncherHandle | void>;
 
 export const openInBrowser: OpenBrowser = async (url) => {
-  await open(url, { wait: false });
+  return open(url, { wait: false });
 };
 
 /**
@@ -24,6 +31,9 @@ export class StrapOAuthProvider implements OAuthClientProvider {
   private credential: StoredCredential = {};
   private discovery: OAuthDiscoveryState | undefined;
   private launchFailed = false;
+  private launchFailureResolve: (() => void) | undefined;
+  private readonly launchFailurePromise: Promise<void>;
+  private cleanupLauncher: (() => void) | undefined;
 
   constructor(
     private readonly serverUrl: string,
@@ -31,7 +41,11 @@ export class StrapOAuthProvider implements OAuthClientProvider {
     private readonly quiet: boolean,
     private readonly openBrowser: OpenBrowser = openInBrowser,
     private readonly now: () => number = Date.now,
-  ) {}
+  ) {
+    this.launchFailurePromise = new Promise<void>((resolve) => {
+      this.launchFailureResolve = resolve;
+    });
+  }
 
   async load(): Promise<void> {
     this.credential = await loadCredential(this.serverUrl);
@@ -40,6 +54,24 @@ export class StrapOAuthProvider implements OAuthClientProvider {
   /** True when the browser could not be launched, so the caller should switch to the device flow. */
   get browserLaunchFailed(): boolean {
     return this.launchFailed;
+  }
+
+  /** Resolves if the browser launcher exits nonzero or errors asynchronously after spawn. */
+  waitForBrowserLaunchFailure(): Promise<void> {
+    return this.launchFailurePromise;
+  }
+
+  /** Detaches any pending launcher listeners once the login attempt finishes. */
+  disposeLauncher(): void {
+    this.cleanupLauncher?.();
+    this.cleanupLauncher = undefined;
+  }
+
+  private markLaunchFailed(): void {
+    if (this.launchFailed) return;
+    this.launchFailed = true;
+    this.disposeLauncher();
+    this.launchFailureResolve?.();
   }
 
   get clientMetadata(): OAuthClientMetadata {
@@ -86,9 +118,25 @@ export class StrapOAuthProvider implements OAuthClientProvider {
 
   async redirectToAuthorization(authorizationUrl: URL): Promise<void> {
     try {
-      await this.openBrowser(authorizationUrl.toString());
+      const handle = await this.openBrowser(authorizationUrl.toString());
+      if (handle && typeof handle === "object") {
+        if (typeof handle.exitCode === "number" && handle.exitCode !== 0) {
+          this.markLaunchFailed();
+          return;
+        }
+        const onError = () => this.markLaunchFailed();
+        const onExit = (code: number | null) => {
+          if (code !== null && code !== 0) this.markLaunchFailed();
+        };
+        handle.once("error", onError);
+        handle.once("exit", onExit);
+        this.cleanupLauncher = () => {
+          handle.off("error", onError);
+          handle.off("exit", onExit);
+        };
+      }
     } catch {
-      this.launchFailed = true;
+      this.markLaunchFailed();
       return;
     }
     if (!this.quiet) {

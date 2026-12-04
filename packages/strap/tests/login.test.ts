@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -254,4 +255,28 @@ test("status distinguishes refreshable, expired, and signed-out credentials", ()
   assert.equal(signedOut.auth, "signed_out");
   assert.equal(signedOut.clientId, null);
   assert.equal(formatConnection(signedOut, now).startsWith("Not connected\n"), true);
+});
+
+test("falls back to device login when the browser launcher exits nonzero after spawn", async (context) => {
+  await useTemporaryConfig(context);
+  const strap = await startFakeStrap(context);
+  const method = await login(strap.mcpUrl, {
+    method: "auto",
+    quiet: true,
+    env: { DISPLAY: ":0" },
+    platform: "linux",
+    callbackTimeoutMs: 5_000,
+    device: { ...virtualClock(), write: () => undefined },
+    openBrowser: async () => {
+      const child = Object.assign(new EventEmitter(), { exitCode: null as number | null });
+      setTimeout(() => {
+        child.exitCode = 1;
+        child.emit("exit", 1, null);
+      }, 20);
+      return child;
+    },
+  });
+  assert.equal(method, "device");
+  assert.equal(strap.counts.deviceAuthorize, 1);
+  assert.ok((await loadCredential(strap.mcpUrl)).tokens?.access_token);
 });

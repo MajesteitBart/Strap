@@ -36,10 +36,13 @@ export function poolMaxFromEnv(env: Env = process.env): number {
 
 // Only this explicit setting turns TLS off. URL parameters such as
 // ?sslmode=disable are stripped, so a leaked or edited connection string
-// cannot downgrade a hosted connection.
-export function sslModeFromEnv(env: Env = process.env): DatabaseSslMode {
+// cannot downgrade a hosted connection. Leaving the variable unset returns
+// undefined so local hosts keep their plaintext default, while setting
+// verify-full explicitly enforces TLS even on local hosts such as "postgres".
+export function sslModeFromEnv(env: Env = process.env): DatabaseSslMode | undefined {
   const raw = env.DATABASE_SSL_MODE?.trim().toLowerCase();
-  if (!raw || raw === "verify-full") return "verify-full";
+  if (!raw) return undefined;
+  if (raw === "verify-full") return "verify-full";
   if (raw === "disable") return "disable";
   throw new Error('DATABASE_SSL_MODE must be "verify-full" or "disable".');
 }
@@ -60,7 +63,8 @@ export function createConnection(connectionString: string, options: ConnectionOp
   const local = LOCAL_HOSTS.has(url.hostname);
   url.searchParams.delete("sslmode");
   url.searchParams.delete("ssl");
-  const plaintext = local || options.sslMode === "disable";
+  // An explicitly chosen sslMode always wins; local hosts default to plaintext only when unset.
+  const plaintext = options.sslMode === "disable" || (options.sslMode === undefined && local);
   return postgres(url.toString(), {
     max: options.max ?? 1,
     prepare: false,

@@ -165,10 +165,14 @@ export async function pollDeviceToken(
   let intervalSeconds = authorization.interval;
   let transientFailures = 0;
 
-  const transient = (detail: string) => {
+  const transient = (detail: string, backOff = false) => {
     transientFailures += 1;
     if (transientFailures > MAX_TRANSIENT_FAILURES) {
       throw new CliError(`Could not reach Strap to finish sign-in: ${detail}`);
+    }
+    // RFC 8628 section 3.5: reduce polling frequency after a connection timeout.
+    if (backOff) {
+      intervalSeconds = Math.min(intervalSeconds + SLOW_DOWN_INCREMENT_SECONDS, 60);
     }
   };
 
@@ -188,7 +192,7 @@ export async function pollDeviceToken(
         }),
       });
     } catch (error) {
-      transient(errorMessage(error));
+      transient(errorMessage(error), true);
       continue;
     }
 
