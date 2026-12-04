@@ -176,9 +176,9 @@ test("a client that disconnects mid-upload is dropped without reaching the app",
   assert.deepEqual(errors, []);
 });
 
-test("the default limit leaves room for avatars and skill bundles", () => {
-  assert.equal(serverOptionsFromEnv({}).maxBodyBytes, 5 * 1024 * 1024);
-  assert.equal(serverOptionsFromEnv({ MAX_REQUEST_BODY_BYTES: "abc" }).maxBodyBytes, 5 * 1024 * 1024);
+test("the default limit leaves room for full-state saves, avatars and skill bundles", () => {
+  assert.equal(serverOptionsFromEnv({}).maxBodyBytes, 32 * 1024 * 1024);
+  assert.equal(serverOptionsFromEnv({ MAX_REQUEST_BODY_BYTES: "abc" }).maxBodyBytes, 32 * 1024 * 1024);
   assert.equal(serverOptionsFromEnv({}).trustProxyHops, 1);
 });
 

@@ -234,24 +234,22 @@ export async function persistCreedState(
     "Could not persist version control settings.",
   );
 
-  if (sectionIds.length > 0) {
-    const removableSectionIds = currentSectionRows
-      .map((row) => row.section_id)
-      .filter(
-        (id) =>
-          !sectionIds.includes(normalizeLegacySectionId(id)) ||
-          (id === "conventions" && sectionIds.includes("operating-principles")),
-      );
+  const removableSectionIds = currentSectionRows
+    .map((row) => row.section_id)
+    .filter(
+      (id) =>
+        !sectionIds.includes(normalizeLegacySectionId(id)) ||
+        (id === "conventions" && sectionIds.includes("operating-principles")),
+    );
 
-    // Only issue the delete when there's something to remove. The previous
-    // guard swallowed any error whose message merely contained "in" (which
-    // catches "timeout", "connection", "invalid input") to tolerate an empty
-    // `.in()` list; skipping the call when the list is empty is the real fix
-    // and lets every genuine delete error surface.
-    if (removableSectionIds.length > 0) {
-      const { error } = await query(db, tables.creed_sections, "delete", (database, scope) => database.delete(tables.creed_sections).where(and(scope, eq(tables.creed_sections.creed_id, creedId), inArray(tables.creed_sections.section_id, removableSectionIds))));
-      assertNoError(error, "Could not remove deleted sections.");
-    }
+  // Only issue the delete when there's something to remove. The previous
+  // guard swallowed any error whose message merely contained "in" (which
+  // catches "timeout", "connection", "invalid input") to tolerate an empty
+  // `.in()` list; skipping the call when the list is empty is the real fix
+  // and lets every genuine delete error surface.
+  if (removableSectionIds.length > 0) {
+    const { error } = await query(db, tables.creed_sections, "delete", (database, scope) => database.delete(tables.creed_sections).where(and(scope, eq(tables.creed_sections.creed_id, creedId), inArray(tables.creed_sections.section_id, removableSectionIds))));
+    assertNoError(error, "Could not remove deleted sections.");
   }
 
   const resolvedProposalIds = new Set(

@@ -15,9 +15,11 @@ import { extname, join, normalize, sep } from "node:path";
 import { Readable } from "node:stream";
 import { brotliCompressSync, constants, createBrotliCompress, createGzip, gzipSync } from "node:zlib";
 
-// Room for 3 MiB avatars and 2 MiB skill bundles plus encoding overhead, while
-// an unbounded upload is refused before it reaches the app.
-export const DEFAULT_MAX_BODY_BYTES = 5 * 1024 * 1024;
+// Room for full-state /api/app/state autosaves (up to 500 proposals and 500
+// activity entries with before/after content), 3 MiB avatars and 2 MiB skill
+// bundles plus encoding overhead, while an unbounded upload is refused before
+// it reaches the app.
+export const DEFAULT_MAX_BODY_BYTES = 32 * 1024 * 1024;
 export const DEFAULT_TRUST_PROXY_HOPS = 1;
 // Slightly above common proxy idle timeouts so the proxy, not Node, closes
 // idle keep-alive connections first; headersTimeout must exceed it.
