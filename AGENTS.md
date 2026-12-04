@@ -76,7 +76,7 @@ server/             HTTP handler modules: (request, { params }) => Response
 ├── api/creed/*     token-authed agent APIs (hash compare)
 ├── authorize/ device/   OAuth consent and device decisions
 ├── auth/callback/  legacy auth landing; OAuth callbacks use /api/auth/callback/*
-└── mcp/route.ts    MCP protocol endpoint
+└── mcp/            MCP protocol endpoint: route.ts (HTTP entry), auth, dispatch, tool handlers
 
 components/
 ├── strap/          product UI (editor, sidebars, settings)
@@ -86,7 +86,7 @@ components/
 
 lib/
 ├── strap-data.ts             types, section IDs, accent maps, agent contract
-├── strap-backend.ts          Drizzle domain reads/writes
+├── strap-backend.ts          Drizzle domain reads/writes (public surface; modules in strap-backend/)
 ├── strap-markdown.ts         Markdown ↔ section parser
 ├── rich-text.ts              Tiptap content normalization
 ├── quality-report.ts         read-only historical report compatibility
@@ -116,11 +116,15 @@ public/                 static assets
 project-context/        gitignored — internal context pack (read this first)
 ```
 
-The four "god" files to be careful in:
-- `components/strap/file-screen.tsx` — the editor
-- `lib/strap-backend.ts` — state loading and persistence
+The large files to be careful in:
 - `lib/strap-data.ts` — types + agent contract + seed
 - `components/strap/settings-screen.tsx` — settings tabs
+
+`components/strap/file-screen.tsx`, `components/strap/rich-text-editor.tsx`,
+`lib/strap-backend.ts` and `server/mcp/route.ts` are thin entry points. Their
+code lives in the directory of the same name (`server/mcp/` for the route).
+Import from the entry file, keep its exports stable, and keep `"server-only"`
+on every `lib/strap-backend/` module.
 
 ---
 

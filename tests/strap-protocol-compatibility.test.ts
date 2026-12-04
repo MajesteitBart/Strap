@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import {
 createHeadlessKey,
@@ -11,7 +11,16 @@ function source(path: string) {
   return readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 }
 
-const mcpRoute = source("server/mcp/route.ts");
+// A split module: its entry file plus every module in its directory.
+function moduleSource(entry: string, directory: string) {
+  const files = readdirSync(new URL(`../${directory}`, import.meta.url))
+    .filter((name) => /\.tsx?$/.test(name))
+    .sort()
+    .map((name) => `${directory}${name}`);
+  return [entry, ...files.filter((file) => file !== entry)].map(source).join("\n");
+}
+
+const mcpRoute = moduleSource("server/mcp/route.ts", "server/mcp/");
 const creedReadRoute = source("server/api/creed/route.ts");
 const creedProposalRoute = source("server/api/creed/proposals/route.ts");
 const creedWriteRoute = source("server/api/creed/write/route.ts");
@@ -19,7 +28,7 @@ const oauth = source("lib/oauth.ts");
 const oauthDevice = source("lib/oauth-device.ts");
 const prompts = source("lib/strap-prompts.ts");
 const agentContract = source("lib/strap-data.ts");
-const backend = source("lib/strap-backend.ts");
+const backend = moduleSource("lib/strap-backend.ts", "lib/strap-backend/");
 const secretCrypto = source("lib/secret-crypto.ts");
 
 test("new headless keys are Strap-prefixed while legacy keys remain recognized", () => {

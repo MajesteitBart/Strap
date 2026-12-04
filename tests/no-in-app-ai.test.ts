@@ -57,14 +57,22 @@ test("external agents and user review keep their authenticated entry points", ()
     read("server/api/creed/proposals/route.ts"),
     /findUserIdByProposalToken/,
   );
-  assert.match(read("server/mcp/route.ts"), /readLatestQualityReport/);
+  assert.match(
+    sources("server/mcp/").map(read).join("\n"),
+    /readLatestQualityReport/,
+  );
   assert.doesNotMatch(
     read("lib/quality-report.ts"),
     /fetch\(|resolveAiCredential|recordAiUsage/,
   );
   assert.match(read("components/strap/panel.tsx"), /fuzzyScore/);
   assert.doesNotMatch(
-    read("components/strap/rich-text-editor.tsx"),
+    [
+      "components/strap/rich-text-editor.tsx",
+      ...sources("components/strap/rich-text-editor/"),
+    ]
+      .map(read)
+      .join("\n"),
     /TabComplete/,
   );
   assert.doesNotMatch(
