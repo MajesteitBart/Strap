@@ -17,12 +17,13 @@ You can also run Strap without installing it:
 npx @bvdm/strap
 ```
 
-The first run opens Strap's OAuth screen in your browser. Approve the connection, then return to the terminal.
+The first run opens Strap's OAuth screen in your browser. Approve the connection, then return to the terminal. On a server or over SSH, run `strap login --device` and approve with a code from any other device.
 
 ## Commands
 
 ```bash
 strap login
+strap login --device
 strap logout
 strap status
 strap doctor
@@ -54,6 +55,52 @@ printf '%s' '{"sectionId":"goals"}' | strap --agent codex call strap_get_section
 ```
 
 JSON is written to stdout and diagnostics are written to stderr. Interactive formatting and ANSI color are disabled outside a terminal. Commands copied from `strap.bvdm.ai/connections` include `--agent` so the dashboard can attribute CLI use. Omit it for unattributed manual use.
+
+## Sign in once per machine
+
+Sign in once and every coding agent on the machine uses the same connection. You never copy or store an API key.
+
+```bash
+# Desktop with a browser
+strap login
+
+# SSH session, server, container, or any machine without a browser
+strap login --device
+```
+
+`strap login --device` (alias `--no-browser`) prints a page and an eight-character code. Open the page on your phone or laptop, sign in, choose the profile this machine may use, and enter the code. The CLI waits until you approve, then saves the connection. Codes expire after ten minutes.
+
+Plain `strap login` switches to a device code by itself when no browser can reach you: in an SSH session without a forwarded display, on Linux without X11 or Wayland, or when the browser fails to open. With `--json`, the code prompt is one JSON line on stderr (`{"event":"device_authorization","verification_uri":...,"user_code":...}`) and the result is printed on stdout, so an agent can relay the code to you.
+
+If the CLI is already connected, `strap login` confirms the connection and changes nothing. Run `strap logout` first to sign in to a different profile.
+
+### Agents never wait for a browser
+
+Commands only start a sign-in when a person is at the terminal (stdin and stdout are both a TTY). When an agent or script runs a command without a working connection, the command fails after one request to the server, with exit code 1 and this message on stderr:
+
+```
+Not signed in to Strap. Run `strap login` or `strap login --device`.
+```
+
+### Staying signed in
+
+Access tokens last an hour. The CLI renews them on its own: a command that runs within a minute of expiry, or later, first uses the refresh token and saves the new pair. Strap rotates refresh tokens on every use, so several agents refreshing at the same moment could otherwise spend the same refresh token and sign each other out. The CLI prevents that with a per-server lock file in its config directory. The first process refreshes; the others wait, re-read the saved credentials, and use the new tokens without calling the server again. If the server rejects a token that has not expired yet because another process just rotated it, the CLI picks up the new token from disk and retries the request once.
+
+Each refresh issues a new refresh token with a fresh lifetime, so you only sign in again after the CLI goes unused for longer than that lifetime, or after you disconnect it in Strap. Credentials saved by earlier CLI versions keep working and are refreshed once to record their expiry.
+
+`strap status` shows the connection without contacting the server and never prints tokens:
+
+```bash
+$ strap status
+Connected
+Server: https://strap.bvdm.ai/mcp
+Auth: valid, access token expires in 52 minutes
+Client: strap_client_3f9a0c2...
+
+$ strap status --json
+```
+
+`auth` is `valid`, `refreshable` (renews on the next command), `expired` (sign in again), `unknown`, or `signed_out`. The JSON also includes `expiresAt`, `issuer`, `clientId` (a prefix of the public client ID), and whether a refresh token is stored.
 
 ## Shared skills
 
@@ -135,7 +182,7 @@ Strap keeps its configuration and credentials separate from `creed-cli`. It does
 
 ## Security and exit codes
 
-Strap CLI uses OAuth 2.1 Dynamic Client Registration and PKCE. It never asks you to copy an API token. Credentials are stored per server in the platform configuration directory with restrictive filesystem permissions and are never printed. `strap logout` attempts RFC 7009 revocation before removing local credentials.
+Strap CLI registers itself as a public OAuth client (RFC 7591) and signs in with the authorization code flow and PKCE, or with the device authorization grant (RFC 8628) for `--device`. Both flows share one registered client per server. It never asks you to copy an API token. Credentials are stored per server in `credentials.json` in the platform configuration directory, written atomically with owner-only permissions (`0600` on macOS and Linux), and are never printed. Each saved token records when it was issued, when it expires, and which authorization server issued it. `strap logout` attempts RFC 7009 revocation before removing local credentials.
 
 - `0`: command completed successfully
 - `1`: runtime, network, or authorization failure
