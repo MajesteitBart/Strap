@@ -38,6 +38,7 @@ wrong change.
 TanStack Start (TanStack Router) on Vite 8   React 19   TypeScript (strict)
 Tailwind v4   shadcn/ui   Tiptap   Framer Motion / motion
 Postgres 17 + Drizzle + Better Auth   Netlify (CDN + one server function)
+or Docker (Dockerfile + scripts/serve.mjs, see docs/coolify.md)
 ```
 
 How pages render:

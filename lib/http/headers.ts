@@ -12,11 +12,26 @@ export function headerPolicyFromEnv(env: Record<string, string | undefined> = pr
   };
 }
 
+// The OAuth consent page posts to /authorize/decision, which answers with a 303
+// to the client's registered redirect URI: a hosted assistant, a loopback
+// port or a custom scheme such as cursor://. Chromium checks form-action
+// against every redirect that follows a form submission, so `form-action
+// 'self'` would block that hand-off once CSP is enforced. The targets differ
+// per registered client and cannot be listed up front, so these pages omit the
+// directive. Every other page keeps it.
+export const FORM_ACTION_EXEMPT_PATHS = ["/authorize"] as const;
+
+export function allowsExternalFormRedirects(pathname: string) {
+  const path = pathname.toLowerCase();
+  return FORM_ACTION_EXEMPT_PATHS.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+}
+
 // CSP: blocks framing and restricts script origins. Inline styles are allowed
 // because Tailwind v4 and Motion both set them, and inline scripts are allowed
 // for the theme bootstrap and router hydration data. To tighten further, move
 // to nonce-based scripts in the request middleware.
-export function contentSecurityPolicy({ isDev, enforceCsp }: HeaderPolicyOptions) {
+export function contentSecurityPolicy({ isDev, enforceCsp }: HeaderPolicyOptions, pathname?: string) {
+  const formAction = pathname && allowsExternalFormRedirects(pathname) ? [] : ["form-action 'self'"];
   return [
     "default-src 'self'",
     `script-src 'self' 'unsafe-inline' ${isDev ? "'unsafe-eval'" : ""}`,
@@ -27,22 +42,23 @@ export function contentSecurityPolicy({ isDev, enforceCsp }: HeaderPolicyOptions
     "frame-src 'self'",
     "frame-ancestors 'self'",
     "base-uri 'self'",
-    "form-action 'self'",
+    ...formAction,
     "object-src 'none'",
     ...(enforceCsp ? ["upgrade-insecure-requests"] : []),
   ].join("; ");
 }
 
 // Applied to every response. CSP runs in Report-Only until STRAP_CSP_ENFORCE=1
-// so violations can be watched for a release cycle before enforcing.
-export function securityHeaders(options: HeaderPolicyOptions): Array<[string, string]> {
+// so violations can be watched for a release cycle before enforcing. Pass the
+// request path so the consent page gets its form-action exception.
+export function securityHeaders(options: HeaderPolicyOptions, pathname?: string): Array<[string, string]> {
   return [
     ["X-Content-Type-Options", "nosniff"],
     ["X-Frame-Options", "SAMEORIGIN"],
     ["Referrer-Policy", "strict-origin-when-cross-origin"],
     ["Permissions-Policy", "camera=(), microphone=(), geolocation=()"],
     ["Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload"],
-    [options.enforceCsp ? "Content-Security-Policy" : "Content-Security-Policy-Report-Only", contentSecurityPolicy(options)],
+    [options.enforceCsp ? "Content-Security-Policy" : "Content-Security-Policy-Report-Only", contentSecurityPolicy(options, pathname)],
   ];
 }
 

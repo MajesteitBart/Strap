@@ -32,6 +32,10 @@ export function netlifyFunction(): Plugin {
         [
           `import server from "${importPath}";`,
           "",
+          "// Each function instance handles one request at a time, so it keeps a",
+          "// single database connection unless DATABASE_POOL_MAX says otherwise.",
+          'process.env.DATABASE_POOL_MAX ??= "1";',
+          "",
           "// Netlify passes its context as the second argument. waitUntil keeps",
           "// post-response work (auth emails) alive after the response is sent.",
           "export default (request, context) =>",

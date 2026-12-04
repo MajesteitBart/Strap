@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { authorizeMaintenance } from "../../lib/authz/maintenance.ts";
 import { readAvatar, saveAvatar } from "../../lib/db/repositories/avatars.ts";
-import { pruneActivity, pruneExpiredAuthorizations } from "../../lib/db/repositories/maintenance.ts";
+import { pruneActivity, pruneExpiredAuthorizations, pruneStaleOAuthClients } from "../../lib/db/repositories/maintenance.ts";
 import { vaultCreate, vaultDelete, vaultList, vaultReveal, vaultUpdate } from "../../lib/db/repositories/vault.ts";
 import { createTestDatabase, databaseTestsEnabled } from "./harness.ts";
 
@@ -58,5 +58,21 @@ test("Vault, avatars and retention preserve their access boundaries", { skip: !d
     }
     assert.deepEqual(await pruneExpiredAuthorizations(db, now), { device: 1, codes: 1, totpClaims: 0 });
     assert.deepEqual(await pruneExpiredAuthorizations(db, now), { device: 0, codes: 0, totpClaims: 0 });
+  });
+  await t.test("maintenance prunes only old OAuth clients that nothing refers to", async () => {
+    const now = new Date();
+    const daysAgo = (days: number) => new Date(now.getTime() - days * 86400000).toISOString();
+    await sql`insert into oauth_clients(client_id,created_at) values
+      ('stale-unused',${daysAgo(31)}),('recent-unused',${daysAgo(29)}),('stale-token',${daysAgo(31)}),
+      ('stale-code',${daysAgo(31)}),('stale-device',${daysAgo(31)}),('stale-roster',${daysAgo(31)})`;
+    await sql`insert into oauth_tokens(access_token_hash,refresh_token_hash,encrypted_access_token,encrypted_refresh_token,client_id,user_id,access_expires_at,refresh_expires_at,revoked_at)
+      values ('prune-at','prune-rt','x','x','stale-token',${owner},${daysAgo(40)},${daysAgo(35)},${daysAgo(35)})`;
+    await sql`insert into oauth_authorization_codes(code_hash,client_id,user_id,redirect_uri,code_challenge,expires_at) values ('prune-code','stale-code',${owner},'http://localhost/callback','challenge',${new Date(now.getTime() + 60000).toISOString()})`;
+    await sql`insert into oauth_device_authorizations(device_code_hash,user_code_hash,client_id,expires_at) values ('prune-device','prune-device','stale-device',${new Date(now.getTime() + 60000).toISOString()})`;
+    await sql`insert into creed_mcp_clients(user_id,client_id,client_name,creed_id) values (${owner},'stale-roster','Roster',${company})`;
+    assert.equal(await pruneStaleOAuthClients(db, now), 1);
+    assert.equal(await pruneStaleOAuthClients(db, now), 0);
+    const remaining = (await sql`select client_id from oauth_clients where client_id in ('stale-unused','recent-unused','stale-token','stale-code','stale-device','stale-roster') order by client_id`).map((row) => row.client_id);
+    assert.deepEqual(remaining, ["recent-unused", "stale-code", "stale-device", "stale-roster", "stale-token"]);
   });
 });

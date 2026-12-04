@@ -1,5 +1,6 @@
 import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
 import { withBackgroundScope } from "@/lib/http/background";
+import { crossSiteRejection } from "@/lib/http/csrf";
 import {
   DYNAMIC_HTML_CACHE_CONTROL,
   headerPolicyFromEnv,
@@ -12,6 +13,7 @@ import {
   securityHeaders,
 } from "@/lib/http/headers";
 import { redirectResponse } from "@/lib/http/responses";
+import { log } from "@/lib/observability";
 
 type PlatformContext = { waitUntil?: (promise: Promise<unknown>) => void };
 
@@ -21,7 +23,7 @@ function requestIdFor(request: Request) {
 }
 
 function applyResponsePolicy(response: Response, pathname: string, requestId: string, serverFunction: boolean) {
-  for (const [name, value] of securityHeaders(headerPolicyFromEnv())) response.headers.set(name, value);
+  for (const [name, value] of securityHeaders(headerPolicyFromEnv(), pathname)) response.headers.set(name, value);
   response.headers.set("x-request-id", requestId);
   if (isImmutablePath(pathname)) {
     response.headers.set("Cache-Control", IMMUTABLE_CACHE_CONTROL);
@@ -75,6 +77,22 @@ const serverFunctionCsrf = createCsrfMiddleware({
   filter: (ctx) => ctx.handlerType === "serverFn",
 });
 
+// Cookie-authenticated server routes (the OAuth consent and device forms,
+// /api/app, feedback, welcome) refuse cross-site writes. Token-authenticated
+// protocol routes are exempt; lib/http/csrf.ts lists them.
+const serverRouteCsrf = createMiddleware().server(async ({ request, pathname, handlerType, next }) => {
+  if (handlerType === "serverFn") return next();
+  const rejection = crossSiteRejection(request, pathname);
+  if (!rejection) return next();
+  log.warn("cross_site_request_rejected", {
+    route: pathname,
+    method: request.method,
+    secFetchSite: request.headers.get("sec-fetch-site") ?? "absent",
+    hasOrigin: request.headers.has("origin"),
+  });
+  return rejection;
+});
+
 export const startInstance = createStart(() => ({
-  requestMiddleware: [requestPolicy, serverFunctionCsrf],
+  requestMiddleware: [requestPolicy, serverFunctionCsrf, serverRouteCsrf],
 }));

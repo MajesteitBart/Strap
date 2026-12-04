@@ -32,7 +32,7 @@
       "file": ".env.example",
       "kind": "content",
       "occurrences": 2,
-      "fingerprint": "f413fd70f2d3f319eef6f4de4a50573ed5202b3d59f8d0e7e377cbbc1b4114c8",
+      "fingerprint": "b54eaee932497212fe371ce69ceda4c5d19d5049b347ad428ae4112deda55194",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -59,7 +59,7 @@
       "file": "AGENTS.md",
       "kind": "content",
       "occurrences": 8,
-      "fingerprint": "105ca3e0b55d762948789fa93d5722a1f0bda16c1d788f87bf9297af4c78a41c",
+      "fingerprint": "632842126cd32b52019f8a5d83b110ccbb0722b026bf1bf5b12f71eb89cd3641",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -77,7 +77,7 @@
       "file": "README.md",
       "kind": "content",
       "occurrences": 15,
-      "fingerprint": "c7359a42542873f1e3c08739b9359cb2bd1e73e55db2978e542c22b0dd30eef5",
+      "fingerprint": "5a66a0f874dd8855c6803aada75df8781a9040f29219e0626e8740c97bc7c8e5",
       "decision": "compatibility",
       "category": "project-origins-and-compatibility",
       "rationale": "User-requested acknowledgment of Creed as Strap's foundation, alongside documented legacy protocol, configuration, package, and file compatibility."
@@ -554,7 +554,7 @@
       "file": "lib/audit-log.ts",
       "kind": "content",
       "occurrences": 7,
-      "fingerprint": "748ae4748e63790544f67f643c992d2ab2f6178c82e52ce25923c323f86bb520",
+      "fingerprint": "18d28e4ff83bf9a8c201ff68a714c958e8503af28cb37e92d1de84f1256fa5da",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -769,8 +769,8 @@
     {
       "file": "lib/db/repositories/maintenance.ts",
       "kind": "content",
-      "occurrences": 1,
-      "fingerprint": "88923b17ed52290714026ee312e8724c50bfc2ea4c7828d5fbc5faadba2c2fe0",
+      "occurrences": 2,
+      "fingerprint": "dc9becb99466a6aacc93ace361f919e5f44313fe8a5faa437772b803b48a8a96",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -857,10 +857,19 @@
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
     },
     {
+      "file": "lib/http/csrf.ts",
+      "kind": "content",
+      "occurrences": 1,
+      "fingerprint": "2847735acd02a78adb293d2bde18b2a36ba8283e7b283d68a31f6f421043f428",
+      "decision": "compatibility",
+      "category": "stable-compatibility-content",
+      "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
+    },
+    {
       "file": "lib/http/headers.ts",
       "kind": "content",
       "occurrences": 8,
-      "fingerprint": "7d800f28996089297258c11a0c8c3ed49236a07583d098b83a41fa459bcf099e",
+      "fingerprint": "8d0097768cdaab626c6e96ed664c215c4da7eff2506b155f8d86cbe74a7becca",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -977,7 +986,7 @@
       "file": "lib/oauth.ts",
       "kind": "content",
       "occurrences": 88,
-      "fingerprint": "87f2c35fee3db3c5ac71de32965e86f915b472bbede7f3c6676d2eb29468425d",
+      "fingerprint": "a9a77cff5cf87c75a0436687904791e834fb9acc6acdfb927b158009dbe5330f",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -2504,10 +2513,19 @@
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
     },
     {
+      "file": "tests/db/oauth-refresh.test.ts",
+      "kind": "content",
+      "occurrences": 1,
+      "fingerprint": "2c17b34f82c26e8383be84fa7919e411bc39d740e896c073d35dadded78d131c",
+      "decision": "compatibility",
+      "category": "stable-compatibility-content",
+      "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
+    },
+    {
       "file": "tests/db/platform.test.ts",
       "kind": "content",
-      "occurrences": 7,
-      "fingerprint": "ae76594240d1d8f9c286ebc267acb030be6267aa41ab49826fab860cd0e46a71",
+      "occurrences": 9,
+      "fingerprint": "d21c9ec5724c9352ac04c0d80c5f94bc366efa5043a1cf207abee7a627c29337",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -2543,7 +2561,7 @@
       "file": "tests/db/vault-headless.test.ts",
       "kind": "content",
       "occurrences": 191,
-      "fingerprint": "604142459e3a28bdc592d849107f15c19bf5fe14088f8204f1fb3accc38ac54b",
+      "fingerprint": "bb52f80287c46c1c5b6b13b45054ba4dee03f2aaf230d155a27a1467df053b30",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -2562,6 +2580,15 @@
       "kind": "content",
       "occurrences": 9,
       "fingerprint": "e199b6b487a40f0b645744b6624629e5a89ef76c725cd357bd8c528a2f03b835",
+      "decision": "compatibility",
+      "category": "stable-compatibility-content",
+      "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
+    },
+    {
+      "file": "tests/http-hardening.test.ts",
+      "kind": "content",
+      "occurrences": 1,
+      "fingerprint": "4b5e9a6e8ebd5e42afdd393a74f10cc6cf65eee14339341ee2b625396c6f1fec",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."

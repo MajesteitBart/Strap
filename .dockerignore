@@ -1,0 +1,25 @@
+# Keep secrets, local state and build output out of the Docker build context.
+.git
+.github
+.agents
+.claude
+.netlify
+.tanstack
+.next*
+node_modules
+packages/*/node_modules
+packages/*/dist
+dist
+build
+coverage
+output
+project-context
+openwiki
+tests
+*.log
+*.pem
+.env
+.env.*
+!.env.example
+Dockerfile
+.dockerignore
