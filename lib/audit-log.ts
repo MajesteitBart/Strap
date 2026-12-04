@@ -3,6 +3,7 @@ import { authorizeValues } from "@/lib/authz/policies";
 import { query } from "@/lib/db/query";
 import { serviceContext } from "@/lib/db/service";
 import { isDatabaseConfigured } from "@/lib/env";
+import { clientIpFromHeaders } from "@/lib/http/client-ip";
 import { log } from "@/lib/observability";
 import "server-only";
 
@@ -76,11 +77,10 @@ function bounded(value: string | null | undefined, max: number): string | null {
   return value ? value.slice(0, max) : null;
 }
 
+// Only an address written by a trusted proxy is stored; see lib/http/client-ip.ts.
 function clientIp(request: Request | undefined): string | null {
   if (!request) return null;
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) return bounded(forwarded.split(",")[0]?.trim(), MAX_IP_LENGTH);
-  return bounded(request.headers.get("x-real-ip"), MAX_IP_LENGTH);
+  return bounded(clientIpFromHeaders(request.headers), MAX_IP_LENGTH);
 }
 
 /**

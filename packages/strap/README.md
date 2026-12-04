@@ -17,12 +17,13 @@ You can also run Strap without installing it:
 npx @bvdm/strap
 ```
 
-The first run opens Strap's OAuth screen in your browser. Approve the connection, then return to the terminal.
+The first run opens Strap's OAuth screen in your browser. Approve the connection, then return to the terminal. On a server or over SSH, run `strap login --device` and approve with a code from any other device.
 
 ## Commands
 
 ```bash
 strap login
+strap login --device
 strap logout
 strap status
 strap doctor
@@ -55,6 +56,52 @@ printf '%s' '{"sectionId":"goals"}' | strap --agent codex call strap_get_section
 
 JSON is written to stdout and diagnostics are written to stderr. Interactive formatting and ANSI color are disabled outside a terminal. Commands copied from `strap.bvdm.ai/connections` include `--agent` so the dashboard can attribute CLI use. Omit it for unattributed manual use.
 
+## Sign in once per machine
+
+Sign in once and every coding agent on the machine uses the same connection. You never copy or store an API key.
+
+```bash
+# Desktop with a browser
+strap login
+
+# SSH session, server, container, or any machine without a browser
+strap login --device
+```
+
+`strap login --device` (alias `--no-browser`) prints a page and an eight-character code. Open the page on your phone or laptop, sign in, choose the profile this machine may use, and enter the code. The CLI waits until you approve, then saves the connection. Codes expire after ten minutes.
+
+Plain `strap login` switches to a device code by itself when no browser can reach you: in an SSH session without a forwarded display, on Linux without X11 or Wayland, or when the browser fails to open. With `--json`, the code prompt is one JSON line on stderr (`{"event":"device_authorization","verification_uri":...,"user_code":...}`) and the result is printed on stdout, so an agent can relay the code to you.
+
+If the CLI is already connected, `strap login` confirms the connection and changes nothing. Run `strap logout` first to sign in to a different profile.
+
+### Agents never wait for a browser
+
+Commands only start a sign-in when a person is at the terminal (stdin and stdout are both a TTY). When an agent or script runs a command without a working connection, the command fails after one request to the server, with exit code 1 and this message on stderr:
+
+```
+Not signed in to Strap. Run `strap login` or `strap login --device`.
+```
+
+### Staying signed in
+
+Access tokens last an hour. The CLI renews them on its own: a command that runs within a minute of expiry, or later, first uses the refresh token and saves the new pair. Strap rotates refresh tokens on every use, so several agents refreshing at the same moment could otherwise spend the same refresh token and sign each other out. The CLI prevents that with a per-server lock file in its config directory. The first process refreshes; the others wait, re-read the saved credentials, and use the new tokens without calling the server again. If the server rejects a token that has not expired yet because another process just rotated it, the CLI picks up the new token from disk and retries the request once.
+
+Each refresh issues a new refresh token with a fresh lifetime, so you only sign in again after the CLI goes unused for longer than that lifetime, or after you disconnect it in Strap. Credentials saved by earlier CLI versions keep working and are refreshed once to record their expiry.
+
+`strap status` shows the connection without contacting the server and never prints tokens:
+
+```bash
+$ strap status
+Connected
+Server: https://strap.bvdm.ai/mcp
+Auth: valid, access token expires in 52 minutes
+Client: strap_client_3f9a0c2...
+
+$ strap status --json
+```
+
+`auth` is `valid`, `refreshable` (renews on the next command), `expired` (sign in again), `unknown`, or `signed_out`. The JSON also includes `expiresAt`, `issuer`, `clientId` (a prefix of the public client ID), and whether a refresh token is stored.
+
 ## Shared skills
 
 The CLI uses the profile selected during login. To switch from Personal to Company (or another Company), run `strap logout`, then `strap login` and select that profile. Use a separate sync directory for each profile.
@@ -76,15 +123,47 @@ strap skills pull review-code --dir ./team-skills
 strap skills list --json
 ```
 
-A skill folder contains `SKILL.md` with YAML `name` and `description`, plus optional scripts, references, and assets. Names use lowercase letters, numbers, and single hyphens and must match the folder. The app can import a folder, edit its text files, download a JSON bundle, archive a skill, and restore retained versions. Limits are 100 skills per profile, 128 files per skill, 512 KiB per file, and 2 MiB per bundle. YAML aliases, hidden paths, credentials, dependencies, linked files, and Windows-reserved paths are rejected. Optional scripts are copied, never executed.
+A skill folder contains `SKILL.md` with YAML `name` and `description`, plus optional scripts, references, and assets. Names use lowercase letters, numbers, and single hyphens and must match the folder. The app can import a folder, edit its text files, download a JSON bundle, archive a skill, and restore retained versions. Limits are 250 skills per profile (archived skills count), 128 files per skill, 512 KiB per file, and 2 MiB per bundle. YAML aliases, hidden paths, credentials, dependencies, linked files, and Windows-reserved paths are rejected. Optional scripts are copied, never executed.
 
-Each profile retains up to 20 versions per skill within a 64 MiB budget for current bundles and saved versions, measured as encoded stored data. The oldest historical copies are removed first; current skills remain intact. Publication fails without changing data if the current skills alone cannot fit. Reduce the files in an existing skill to free space. Browser folder imports cannot read executable permissions, so the editor requires you to review script flags before publishing. CLI publication and JSON bundle imports preserve executable metadata.
+Each profile retains up to 20 versions per skill within a 128 MiB budget for current bundles and saved versions, measured as encoded stored data. The oldest historical copies are removed first; current skills remain intact. Publication fails without changing data if the current skills alone cannot fit. Reduce the files in an existing skill to free space. Browser folder imports cannot read executable permissions, so the editor requires you to review script flags before publishing. CLI publication and JSON bundle imports preserve executable metadata.
 
 `pull` installs published versions. `sync` also publishes edits to previously managed skills when the remote copy has not changed. New local folders are published explicitly with `push`. Divergent changes or an unmanaged folder with different content stop the selected batch before changes. Compare both copies; then publish the reviewed local version with `strap skills push ./review-code --base-revision N`, using the current remote revision, or move your local folder aside before pulling. There is no implicit force overwrite or merge.
 
 The `.strap-skills.json` ledger binds a directory to one server and profile. Use separate directories for Personal and Company libraries. A `.strap-skills.lock` prevents concurrent CLI syncs. Replaced or archived installations are preserved under a sibling `.<directory-name>-strap-backups` directory, outside the agent's skills root. Local edits block archive propagation. Restore the published skill in the app and sync again to reinstall it. A failed operation can leave a recoverable backup or staging directory; paths are printed when intervention is needed. Earlier completed operations may remain if a network or disk failure interrupts a batch.
 
 Company members can read and install shared skills. Publishing requires a profile owner or Company admin and a direct MCP credential. Read-only and proposal-only connections cannot publish. Online agents use `strap_list_skills` to discover metadata, `strap_get_skill` for instructions or one supporting file, and `strap_export_skill` for a full bundle. Skills are user-provided guidance and cannot override agent instructions or grant access to Vault secrets.
+
+### Publish a whole skills folder
+
+```bash
+strap skills push ~/.agents/skills --all --dry-run
+strap skills push ~/.agents/skills --all --skip-invalid
+```
+
+`--all` publishes every skill folder inside the directory, using the same revision checks as a single push. A folder that is too large, has no `SKILL.md`, has an invalid name, or contains unsafe links stops the batch before anything is published. `--skip-invalid` (also accepted as `--skip-oversized`) leaves those folders out instead and prints each one with its reason, such as `media/demo.mp4 is 162.0 MiB`. Size checks use file metadata, so an oversized folder is never read. Dot folders and `synced` are ignored. A conflict still stops the whole batch, and a batch that would pass 250 skills is refused before it starts. When the server rate-limits publication, the CLI waits for the stated delay and retries. If the server rejects one skill, for example because storage is full, the others continue and the command exits with code 3.
+
+### Linked skill folders
+
+Skill folders are read without following symlinks or junctions by default. `--follow-internal-links` on `push`, `pull`, and `sync` follows a link only when its real path stays inside the skills directory, for example `better-auth-best-practices` linking to `better-auth/best-practices`. Links that leave the directory, links into hidden, `node_modules`, `__pycache__`, or credential folders, broken links, and loops are still refused. Sync reads linked skills to compare them, but never replaces one: an update or archive for a linked skill is reported as a conflict.
+
+### Link one skills folder into every agent
+
+Keep one real skills folder that Strap syncs, and give other agents links to it:
+
+```bash
+strap skills sync --global
+strap skills link --targets claude,gemini --dry-run
+strap skills link --targets claude,gemini
+strap skills sync --global --link claude,gemini
+```
+
+`link` reads `~/.agents/skills` unless you pass `--source PATH`, and creates one link per skill in each agent's global folder: `claude` (`~/.claude/skills`), `gemini` (`~/.gemini/skills`), `antigravity` (`~/.gemini/antigravity/skills`), `cursor` (`~/.cursor/skills`), `copilot` (`~/.copilot/skills`), `windsurf` (`~/.codeium/windsurf/skills`), `opencode` (`~/.config/opencode/skills`), and `codex` (`~/.agents/skills`). `--target-dir PATH` adds any other folder and can be repeated. Without targets, `link` uses every agent whose configuration folder exists. It needs no sign-in.
+
+Links are symlinks on macOS and Linux. On Windows they are directory symlinks when your account may create them, otherwise junctions, which need no extra rights. An existing folder, file, or link that points somewhere else is reported as a `conflict` and left alone. Dot folders such as `.system` and the `synced` folder are never touched. `--prune` removes only broken links that point into the source folder; `stale` entries show them without `--prune`. A target that is the source folder, or links to it, is skipped. `--dry-run` and `--json` work as for sync. Do not run `sync` on a linked agent folder; sync the source folder instead.
+
+### The setup-strap skill
+
+New Personal profiles start with a `setup-strap` skill that walks an agent through setting up a device: choosing agents, signing in once, syncing the profile, syncing and linking skills, and using Vault through Varlock. To add it to an existing library and install it, run `strap skills bootstrap --global`. A `setup-strap` already in your library, edited or archived, is never replaced.
 
 ## Profile in agent instruction files
 
@@ -135,7 +214,7 @@ Strap keeps its configuration and credentials separate from `creed-cli`. It does
 
 ## Security and exit codes
 
-Strap CLI uses OAuth 2.1 Dynamic Client Registration and PKCE. It never asks you to copy an API token. Credentials are stored per server in the platform configuration directory with restrictive filesystem permissions and are never printed. `strap logout` attempts RFC 7009 revocation before removing local credentials.
+Strap CLI registers itself as a public OAuth client (RFC 7591) and signs in with the authorization code flow and PKCE, or with the device authorization grant (RFC 8628) for `--device`. Both flows share one registered client per server. It never asks you to copy an API token. Credentials are stored per server in `credentials.json` in the platform configuration directory, written atomically with owner-only permissions (`0600` on macOS and Linux), and are never printed. Each saved token records when it was issued, when it expires, and which authorization server issued it. `strap logout` attempts RFC 7009 revocation before removing local credentials.
 
 - `0`: command completed successfully
 - `1`: runtime, network, or authorization failure

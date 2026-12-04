@@ -1,3 +1,5 @@
+import { NOT_SIGNED_IN_MESSAGE } from "./constants.js";
+
 export class CliError extends Error {
   constructor(
     message: string,
@@ -6,6 +8,14 @@ export class CliError extends Error {
   ) {
     super(message);
     this.name = "CliError";
+  }
+}
+
+/** No stored, refreshable credential was accepted by the server. */
+export class SignInRequiredError extends CliError {
+  constructor() {
+    super(NOT_SIGNED_IN_MESSAGE, 1);
+    this.name = "SignInRequiredError";
   }
 }
 

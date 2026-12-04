@@ -66,3 +66,12 @@ Implementation decisions:
 5. Apply every migration before accepting real users.
 6. Keep `https://creed.md` serving MCP/OAuth directly if you operate the legacy compatibility origin; some MCP POST clients do not safely follow redirects.
 7. Never log Vault plaintext, OAuth tokens, API keys, or secret-bearing profile exports.
+8. Set `TRUST_PROXY_HOPS` to the number of proxies in front of the app (0 when none), so rate limits cannot be dodged with a forged `X-Forwarded-For`.
+9. Use `DATABASE_SSL_MODE=disable` only for a database on a private network. Hosted databases keep verified TLS.
+10. Back up the encryption, Vault and Better Auth secrets with every database backup. [docs/coolify.md](docs/coolify.md) covers a Docker deployment.
+
+## Request protections
+
+- Cookie-authenticated writes (the OAuth consent and device forms, `/api/app/**`, feedback and welcome) must carry `Sec-Fetch-Site: same-origin` or a matching `Origin`, enforced in `src/start.ts` with the rules in `lib/http/csrf.ts`. Bearer-token protocol routes are exempt, and Better Auth checks `/api/auth/**` itself.
+- Dynamic client registration accepts https, loopback http and private-use scheme redirect URIs only. Refresh tokens rotate only for the client they were issued to.
+- The consent page omits CSP `form-action`, because its 303 to a registered redirect URI counts as a form redirect in Chromium. Every other page keeps `form-action 'self'`.

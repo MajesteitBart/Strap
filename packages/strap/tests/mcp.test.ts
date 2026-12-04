@@ -87,8 +87,7 @@ test("discovers and invokes an MCP tool that the CLI has never defined", async (
 
   const connection = await connectStrap(
     `http://127.0.0.1:${address.port}/mcp`,
-    true,
-    "codex",
+    { quiet: true, agent: "codex" },
   );
   context.after(() => connection.close());
   const [tools, resources, prompts] = await Promise.all([

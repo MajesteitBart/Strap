@@ -1,4 +1,5 @@
 import { digestCredential } from "@/lib/headless-access-shared";
+import { clientIpKey } from "@/lib/http/client-ip";
 import { verifyDeviceUserCode } from "@/lib/oauth-device";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getRequestAuth } from "@/lib/request-auth";
@@ -9,8 +10,7 @@ export async function POST(request: Request) {
   if (!user) {
     return redirectResponse(new URL("/login?next=/device", request.url), 303);
   }
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const identifier = digestCredential(forwarded || request.headers.get("x-real-ip") || "unknown");
+  const identifier = digestCredential(clientIpKey(request));
   const verdict = checkRateLimit({
     scope: "oauth-device-verify",
     identifier,

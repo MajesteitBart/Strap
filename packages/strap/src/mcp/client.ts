@@ -1,72 +1,73 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
-import { createCallbackListener } from "../auth/callback-server.js";
-import { StrapOAuthProvider } from "../auth/oauth-provider.js";
+import type { FetchLike } from "../auth/discovery.js";
+import { login, type LoginOptions } from "../auth/login.js";
+import { CredentialSession, type CredentialSessionOptions } from "../auth/session.js";
 import { CLI_VERSION } from "../constants.js";
-import { CliError } from "../errors.js";
+import { CliError, SignInRequiredError } from "../errors.js";
+
+export { assertValidOAuthState } from "../auth/login.js";
 
 export type ConnectedStrapClient = {
   client: Client;
-  provider: StrapOAuthProvider;
+  session: CredentialSession;
   close(): Promise<void>;
 };
 
-export function assertValidOAuthState(
-  receivedState: string | undefined,
-  expectedState: string | undefined,
-): void {
-  if (expectedState && receivedState !== expectedState) {
-    throw new CliError("OAuth state validation failed. Login was cancelled for your safety.");
-  }
-}
+export type ConnectOptions = {
+  quiet?: boolean;
+  json?: boolean;
+  agent?: string;
+  /**
+   * Allow an interactive sign-in when no stored credential works. Off for
+   * agents and scripts, which get SignInRequiredError right away.
+   */
+  interactive?: boolean;
+  fetchFn?: FetchLike;
+  session?: Omit<CredentialSessionOptions, "fetchFn">;
+  login?: (serverUrl: string, options: LoginOptions) => Promise<unknown>;
+};
 
-export async function connectStrap(
-  serverUrl: string,
-  quiet = false,
-  agent?: string,
-): Promise<ConnectedStrapClient> {
-  const callback = await createCallbackListener();
-  const provider = new StrapOAuthProvider(serverUrl, callback.redirectUrl, quiet);
-  await provider.load();
-
-  const makeConnection = async (): Promise<{ client: Client; transport: StreamableHTTPClientTransport }> => {
-    const client = new Client({ name: "strap-cli", version: CLI_VERSION }, { capabilities: {} });
-    const transport = new StreamableHTTPClientTransport(new URL(serverUrl), {
-      authProvider: provider,
-      requestInit: agent
-        ? { headers: { "X-Strap-CLI-Agent": agent } }
-        : undefined,
-    });
-    await client.connect(transport);
-    return { client, transport };
-  };
-
+async function openConnection(serverUrl: string, options: ConnectOptions): Promise<ConnectedStrapClient> {
+  const session = new CredentialSession(serverUrl, {
+    ...options.session,
+    ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
+  });
+  const client = new Client({ name: "strap-cli", version: CLI_VERSION }, { capabilities: {} });
+  const transport = new StreamableHTTPClientTransport(new URL(serverUrl), {
+    fetch: session.fetch,
+    requestInit: options.agent
+      ? { headers: { "X-Strap-CLI-Agent": options.agent } }
+      : undefined,
+  });
   try {
-    try {
-      const connected = await makeConnection();
-      await callback.close();
-      return { client: connected.client, provider, close: () => connected.client.close() };
-    } catch (error) {
-      if (!(error instanceof UnauthorizedError)) throw error;
-      const result = await callback.waitForCallback();
-      assertValidOAuthState(result.state, provider.expectedState());
-      const transport = new StreamableHTTPClientTransport(new URL(serverUrl), {
-        authProvider: provider,
-        requestInit: agent
-          ? { headers: { "X-Strap-CLI-Agent": agent } }
-          : undefined,
-      });
-      await transport.finishAuth(result.code);
-      const connected = await makeConnection();
-      await callback.close();
-      return { client: connected.client, provider, close: () => connected.client.close() };
-    }
+    await client.connect(transport);
   } catch (error) {
-    await callback.close();
+    await client.close().catch(() => undefined);
     throw error;
   }
+  return { client, session, close: () => client.close() };
+}
+
+/**
+ * Connects to the Strap MCP server with the stored credentials, renewing them
+ * when needed. Without working credentials it signs in interactively when
+ * `interactive` is set, and otherwise throws SignInRequiredError.
+ */
+export async function connectStrap(serverUrl: string, options: ConnectOptions = {}): Promise<ConnectedStrapClient> {
+  try {
+    return await openConnection(serverUrl, options);
+  } catch (error) {
+    if (!(error instanceof SignInRequiredError) || !options.interactive) throw error;
+  }
+  await (options.login ?? login)(serverUrl, {
+    method: "auto",
+    quiet: Boolean(options.quiet),
+    json: Boolean(options.json),
+    ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
+  });
+  return openConnection(serverUrl, options);
 }
 
 export async function listAllTools(client: Client): Promise<Tool[]> {

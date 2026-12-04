@@ -171,7 +171,7 @@ export async function POST(request: Request) {
     if (!refreshToken) {
       return oauthError("invalid_request", 400, "refresh_token is required.");
     }
-    const rotated = await rotateRefreshToken(refreshToken);
+    const rotated = await rotateRefreshToken(refreshToken, clientId);
     if ("error" in rotated) {
       return oauthError(rotated.error, rotated.error === "server_error" ? 500 : 400);
     }

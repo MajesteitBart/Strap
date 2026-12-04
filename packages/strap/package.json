@@ -1,6 +1,6 @@
 {
   "name": "@bvdm/strap",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "Bootstrap your agents with context, skills, and keys from the terminal.",
   "license": "MIT",
   "type": "module",

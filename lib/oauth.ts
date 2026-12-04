@@ -53,7 +53,10 @@ type TokenRow = {
 };
 
 const ACCESS_TTL_MS = 60 * 60 * 1000; // 1 hour
-const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+// Refresh tokens are single-use and every rotation issues a fresh pair, so
+// this is an inactivity window: a CLI or agent that refreshes at least once
+// every 90 days stays signed in, and any token can still be revoked.
+export const REFRESH_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
 const CODE_TTL_MS = 60 * 1000; // 60 seconds
 
 export const DEFAULT_SCOPE = "read propose";
@@ -331,10 +334,14 @@ async function writeTokenCreedGrants(
 }
 
 // Refresh rotation: the presented refresh token is revoked and a fresh pair is
-// issued, so a leaked-and-replayed refresh token is single-use.
+// issued, so a leaked-and-replayed refresh token is single-use. The token is
+// bound to the client it was issued to (RFC 6749 section 6): another client
+// presenting it gets invalid_grant and the token stays usable by its owner.
 export async function rotateRefreshToken(
-  refreshToken: string
+  refreshToken: string,
+  clientId: string,
 ): Promise<IssuedTokens | { error: string }> {
+  if (!clientId) return { error: "invalid_grant" };
   const admin = adminDb();
   const { data, error } = await query(admin, tables.oauth_tokens, "select", (database, scope) => database.select({ id: tables.oauth_tokens.id, client_id: tables.oauth_tokens.client_id, user_id: tables.oauth_tokens.user_id, scope: tables.oauth_tokens.scope, revoked_at: tables.oauth_tokens.revoked_at, refresh_expires_at: tables.oauth_tokens.refresh_expires_at, creed_grants_explicit: tables.oauth_tokens.creed_grants_explicit }).from(tables.oauth_tokens).where(and(scope, eq(tables.oauth_tokens.refresh_token_hash, hashSecret(refreshToken))))).then(maybeOne);
 
@@ -342,7 +349,7 @@ export async function rotateRefreshToken(
     return { error: "server_error" };
   }
   const row = (data as TokenRow | null) ?? null;
-  if (!row || row.revoked_at) {
+  if (!row || row.revoked_at || row.client_id !== clientId) {
     return { error: "invalid_grant" };
   }
   if (new Date(row.refresh_expires_at).getTime() < Date.now()) {

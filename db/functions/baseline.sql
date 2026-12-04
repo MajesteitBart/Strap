@@ -201,7 +201,7 @@ declare
   v_skill public.strap_skills;
   v_document jsonb;
   v_usage bigint;
-  v_limit constant bigint := 67108864;
+  v_limit constant bigint := 134217728;
 begin
   -- This profile lock serializes both revisions and aggregate storage accounting.
   perform 1 from public.creeds where id = p_strap_id for update;
@@ -231,8 +231,8 @@ begin
     if p_base_revision <> 0 or p_files is null or p_archived then
       raise exception 'Skill no longer exists. Refresh the library.' using errcode = 'PT409';
     end if;
-    if (select count(*) from public.strap_skills where strap_id = p_strap_id) >= 100 then
-      raise exception 'This library has reached its 100 skill limit.' using errcode = '54000';
+    if (select count(*) from public.strap_skills where strap_id = p_strap_id) >= 250 then
+      raise exception 'This library has reached its 250 skill limit.' using errcode = '54000';
     end if;
     insert into public.strap_skills (strap_id, name, description, revision, digest, files, byte_count, updated_by)
       values (p_strap_id, p_name, p_description, 1, p_digest, p_files, p_byte_count, p_user_id)
@@ -261,7 +261,7 @@ begin
         join public.strap_skills s on s.id = v.skill_id where s.strap_id = p_strap_id), 0) into v_usage;
     if v_usage > v_limit then
       -- Raising rolls back the publication and all attempted history pruning.
-      raise exception 'Library storage is full (64 MiB including history). Reduce files in an existing skill before publishing.' using errcode = '54000';
+      raise exception 'Library storage is full (128 MiB including history). Reduce files in an existing skill before publishing.' using errcode = '54000';
     end if;
   end if;
   return v_document;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { PERMANENT_REDIRECTS, permanentRedirectFor } from "../lib/http/headers.ts";
 
@@ -7,7 +7,12 @@ const readme = readFileSync(
   new URL("../README.md", import.meta.url),
   "utf8",
 );
-const mcpRoute = readFileSync(new URL("../server/mcp/route.ts", import.meta.url), "utf8");
+// The MCP endpoint is split across server/mcp/*.ts; read the whole module set.
+const mcpRoute = readdirSync(new URL("../server/mcp/", import.meta.url))
+  .filter((name) => name.endsWith(".ts"))
+  .sort()
+  .map((name) => readFileSync(new URL(`../server/mcp/${name}`, import.meta.url), "utf8"))
+  .join("\n");
 
 test("the legacy origin remains a served compatibility origin", () => {
   assert.match(

@@ -11,8 +11,8 @@ type ToolResultLike = {
  * results can carry text other users stored, so those are escaped too; the
  * output stays valid JSON with the same values.
  */
-export function terminalJson(value: unknown): string {
-  return (JSON.stringify(value, null, 2) ?? "null").replace(/[\u007f-\u009f]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+export function terminalJson(value: unknown, indent = 2): string {
+  return (JSON.stringify(value, null, indent) ?? "null").replace(/[\u007f-\u009f]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 /** Plain text for the terminal: control characters other than newline and tab become "?". */
