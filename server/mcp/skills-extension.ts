@@ -139,7 +139,12 @@ export async function getSkillRpc(rpcRequest: JsonRpcRequest, { state, userId }:
     });
     if (!skills[0]) return notServed();
     const skill = entries.entryFor(state.creedId, skills[0]);
-    if (!skill) throw new Error("The stored skill cannot produce a Skills extension entry.");
+    // A skill stored under older rules that strict serving refuses is skipped
+    // by skills/list, so it is not served here either.
+    if (!skill) {
+      log.warn("mcp.skills_get_skipped_invalid", { userId });
+      return notServed();
+    }
     return responseFor(rpcRequest.id, { resultType: "complete", skill, ...SKILL_CACHE });
   } catch (error) {
     return isNotServed(error) ? notServed() : internalError(rpcRequest, error, userId);

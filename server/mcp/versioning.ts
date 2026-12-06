@@ -222,17 +222,19 @@ export function completeModernResponse<T>(method: string, response: T): T {
 }
 
 /**
- * HTTP status for a single modern request. The 2026-07-28 transport answers
- * header and version errors with 400 and unknown methods with 404, so a
- * dual-era client recognizes a modern server. Legacy requests keep 200.
+ * HTTP status for a single request that declares a version in `_meta`. Header
+ * and version errors are 400, and a 2026-07-28 request for an unknown method
+ * is 404, so a dual-era client recognizes a modern server. Everything else,
+ * including every legacy request, keeps 200.
  */
 export function modernHttpStatus(rpcRequest: JsonRpcRequest, response: unknown): number {
-  if (requestProtocolVersion(rpcRequest) === undefined) return 200;
+  const version = requestProtocolVersion(rpcRequest);
+  if (version === undefined) return 200;
   const code =
     response && typeof response === "object" && "error" in response
       ? (response as { error?: { code?: unknown } }).error?.code
       : undefined;
   if (code === HEADER_MISMATCH || code === UNSUPPORTED_PROTOCOL_VERSION) return 400;
-  if (code === METHOD_NOT_FOUND) return 404;
+  if (code === METHOD_NOT_FOUND && version === MODERN_PROTOCOL_VERSION) return 404;
   return 200;
 }

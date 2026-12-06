@@ -133,10 +133,10 @@ export function encodeSkillFile(
 
 /**
  * How strictly SKILL.md frontmatter is checked. Publication and serving over
- * MCP use `strict`: a 16 KiB limit, linear-time duplicate-key detection, no
- * YAML 1.1 tags, and only values JSON carries unchanged. Reading skills that
- * were stored earlier (CLI sync, folder inspection) keeps the lenient rules
- * they were published under.
+ * MCP use `strict`: a 16 KiB limit, unique string keys, no YAML 1.1 tags,
+ * values that read the same under YAML 1.1 and 1.2, and only values JSON
+ * carries unchanged. Reading skills that were stored earlier (CLI sync,
+ * folder inspection) keeps the lenient rules they were published under.
  */
 export type FrontmatterPolicy = { strict?: boolean };
 
@@ -173,13 +173,13 @@ export function parseSkillFrontmatter(
     // refused, and YAML 1.1 tags (!!timestamp, !!binary, ...) are unresolved.
     ...(strict ? { intAsBigInt: true, resolveKnownTags: false } : {}),
   });
-  if (
-    document.errors.length ||
-    document.warnings.length ||
-    (strict && hasDuplicateOrMergeKeys(document))
-  )
+  if (document.errors.length || document.warnings.length)
     throw new Error(
       "SKILL.md frontmatter contains invalid or unsupported YAML.",
+    );
+  if (strict && hasUnportableKeys(document))
+    throw new Error(
+      "SKILL.md frontmatter keys must be unique strings. Quote numeric or boolean keys, and don't use YAML merge keys (<<).",
     );
   let metadata: unknown;
   try {
@@ -189,24 +189,30 @@ export function parseSkillFrontmatter(
   }
   if (!isRecord(metadata))
     throw new Error("SKILL.md frontmatter must be a mapping.");
-  return strict ? (jsonSafeFrontmatter(metadata) as Record<string, unknown>) : metadata;
+  if (!strict) return metadata;
+  const portable = jsonSafeFrontmatter(metadata) as Record<string, unknown>;
+  if (!readsTheSameAsYaml11(source, metadata))
+    throw new Error(
+      "SKILL.md frontmatter has unquoted values that YAML 1.1 parsers read differently, such as yes, no, on, off, dates, or numbers with leading zeros or underscores. Quote them as strings.",
+    );
+  return portable;
 }
 
-// Same comparison as yaml's uniqueKeys option (scalar keys by value), in
-// linear time. Integer keys are compared as numbers, as the lenient parse sees them, so
-// strict publication never accepts what CLI read-back would reject.
-// Also rejects YAML 1.1 merge keys (<<), which some hosts merge and Strap
-// would serve as a literal key.
-function hasDuplicateOrMergeKeys(document: ReturnType<typeof parseDocument>): boolean {
+// MCP hosts compare served frontmatter with their own parse of SKILL.md, and
+// JSON object keys are strings: a YAML key such as 1 or true would reach them
+// renamed and could collide with "1". Keys must be unique strings, checked in
+// linear time (yaml's uniqueKeys option is quadratic). YAML 1.1 merge keys
+// (<<) are refused too, because some hosts merge them and Strap would serve a
+// literal key.
+function hasUnportableKeys(document: ReturnType<typeof parseDocument>): boolean {
   let rejected = false;
   visit(document, {
     Map(_, map) {
-      const seen = new Set<unknown>();
+      const seen = new Set<string>();
       for (const pair of map.items) {
-        const raw = isScalar(pair.key) ? pair.key.value : pair.key;
-        const key = typeof raw === "bigint" ? Number(raw) : raw;
-        const merge = isScalar(pair.key) && raw === "<<" && pair.key.type === "PLAIN";
-        if (merge || seen.has(key)) {
+        const key = isScalar(pair.key) ? pair.key.value : undefined;
+        const merge = key === "<<" && isScalar(pair.key) && pair.key.type === "PLAIN";
+        if (typeof key !== "string" || merge || seen.has(key)) {
           rejected = true;
           return visit.BREAK;
         }
@@ -215,6 +221,36 @@ function hasDuplicateOrMergeKeys(document: ReturnType<typeof parseDocument>): bo
     },
   });
   return rejected;
+}
+
+// Many hosts still resolve unquoted scalars by YAML 1.1 rules, where yes, on,
+// 2026-01-01, 0777 and 1_000 are not the strings YAML 1.2 reads. Strict
+// frontmatter must read the same under both, so every host's parse matches
+// what Strap serves.
+function readsTheSameAsYaml11(source: string, value: unknown): boolean {
+  const document = parseDocument(source, {
+    version: "1.1",
+    uniqueKeys: false,
+    intAsBigInt: true,
+    prettyErrors: false,
+  });
+  if (document.errors.length || document.warnings.length) return false;
+  try {
+    return typedJson(document.toJS({ maxAliasCount: 0 })) === typedJson(value);
+  } catch {
+    return false;
+  }
+}
+
+// JSON that keeps YAML's scalar types apart, so the string "2026-01-01" and a
+// date, or 1 and 1.0, never compare equal.
+function typedJson(value: unknown): string {
+  return JSON.stringify(value, function (this: Record<string, unknown>, key: string, item: unknown) {
+    const raw = this[key];
+    if (typeof raw === "bigint") return { int: raw.toString() };
+    if (raw instanceof Date) return { date: raw.toISOString() };
+    return item;
+  });
 }
 
 function hasLoneSurrogate(value: string): boolean {

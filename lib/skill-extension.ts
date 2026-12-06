@@ -217,19 +217,20 @@ export function skillFrontmatter(manifest: SkillManifest): SkillEntry["frontmatt
 
 /**
  * YAML characters a skills/list page may parse for revisions not yet cached.
- * About four frontmatters at the 16 KiB limit, or hundreds of typical ones;
+ * About two frontmatters at the 16 KiB limit, or a hundred typical ones;
  * a page that reaches it ends early with a cursor, bounding synchronous
  * parsing per request whatever the cache holds.
  */
 export const SKILLS_PAGE_PARSE_BUDGET_CHARS = 64 * 1024;
 
 /**
- * Characters of frontmatter YAML a manifest would cost to parse. A block over
+ * Characters of frontmatter YAML a manifest would cost to parse. Strict
+ * parsing reads the YAML twice (as YAML 1.2 and as YAML 1.1). A block over
  * the 16 KiB limit is refused before parsing, so it costs nothing.
  */
 export function frontmatterParseCost(manifest: SkillManifest): number {
   const source = manifest.skillMdHead ? skillFrontmatterSource(manifest.skillMdHead) : null;
-  return source && source.length <= MAX_SKILL_FRONTMATTER_BYTES ? source.length : 0;
+  return source && source.length <= MAX_SKILL_FRONTMATTER_BYTES ? 2 * source.length : 0;
 }
 
 /**

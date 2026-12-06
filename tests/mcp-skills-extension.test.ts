@@ -529,10 +529,16 @@ test("library failures become internal errors without leaking details", async ()
 test("a malformed stored skill is left out of skills/list instead of failing the page", async () => {
   const broken = active(simple("broken"));
   broken.files = [utf8("SKILL.md", "no frontmatter")];
-  const { call } = setup({ personal: [broken, active(simple("fine"))] });
+  // Published under the earlier rules, which allowed values YAML 1.1 reads differently.
+  const legacy = active(validateSkillBundle({ files: [utf8("SKILL.md", skillMd("name: legacy\ndescription: d\nreviewed: yes"))] }));
+  const { call } = setup({ personal: [broken, active(simple("fine")), legacy] });
   const response = await call("skills/list");
   assert.deepEqual((response.result?.skills as Array<{ uri: string }>).map((skill) => skill.uri), ["skill://fine/SKILL.md"]);
-  assert.equal((await call("skills/get", { uri: "skill://broken/SKILL.md" })).error?.code, -32603);
+  // Not served by skills/list, so not served by skills/get: unknown, not an internal failure.
+  for (const name of ["broken", "legacy"]) {
+    const get = await call("skills/get", { uri: `skill://${name}/SKILL.md` });
+    assert.equal(get.error?.code, -32602, name);
+  }
 });
 
 test("skill URIs parse strictly and round-trip through percent-encoding", () => {
@@ -616,7 +622,7 @@ test("publication and serving reject frontmatter that JSON cannot carry unchange
   for (const yaml of UNSERVABLE) {
     assert.throws(() => validateSkillBundle({ files: [utf8("SKILL.md", skillMd(yaml))] }, strict), /valid Unicode|numbers must be finite|invalid or unsupported YAML/, yaml);
   }
-  const accepted = parseSkillFrontmatter(skillMd(`name: s\ndescription: "Paired ${BS}uD83D${BS}uDE00 emoji"\nmetadata:\n  id: "12345678901234567890"\n  max: 9007199254740991\n  ratio: 1.5e300\n  released: 2001-12-14\n  label: !!str 12`), strict);
+  const accepted = parseSkillFrontmatter(skillMd(`name: s\ndescription: "Paired ${BS}uD83D${BS}uDE00 emoji"\nmetadata:\n  id: "12345678901234567890"\n  max: 9007199254740991\n  ratio: 1.5e+300\n  released: "2001-12-14"\n  label: !!str 12`), strict);
   assert.equal(accepted.description, `Paired ${String.fromCodePoint(0x1f600)} emoji`);
   assert.deepEqual(accepted.metadata, { id: "12345678901234567890", max: 9007199254740991, ratio: 1.5e300, released: "2001-12-14", label: "12" });
   const proto = parseSkillFrontmatter(skillMd("name: s\ndescription: d\n__proto__: kept"), strict);
@@ -626,10 +632,9 @@ test("publication and serving reject frontmatter that JSON cannot carry unchange
 
 test("duplicate frontmatter keys are rejected in both modes, in linear time when strict", () => {
   for (const yaml of ["name: s\ndescription: d\nname: t", "name: s\ndescription: d\nmetadata:\n  a: 1\n  a: 2", "name: s\ndescription: d\nlist:\n  - x: 1\n    x: 2"]) {
-    assert.throws(() => parseSkillFrontmatter(skillMd(yaml), strict), /invalid or unsupported YAML/, yaml);
+    assert.throws(() => parseSkillFrontmatter(skillMd(yaml), strict), /keys must be unique strings/, yaml);
     assert.throws(() => parseSkillFrontmatter(skillMd(yaml)), /invalid or unsupported YAML/, yaml);
   }
-  assert.deepEqual(parseSkillFrontmatter(skillMd("name: s\ndescription: d\na: 1\n\"1\": 2\n1: 3"), strict), { name: "s", description: "d", a: 1, "1": 3 });
   const manyKeys = "name: s\ndescription: d\n" + Array.from({ length: 2200 }, (_, index) => `k${index}:`).join("\n");
   assert.ok(new TextEncoder().encode(manyKeys).length <= MAX_SKILL_FRONTMATTER_BYTES);
   const started = performance.now();
@@ -712,21 +717,47 @@ test("a skills/list page stops at its parse budget and the cursor resumes after 
   assert.deepEqual(warm.map((page) => page.length), [25, 5], "cached revisions fill whole pages");
 });
 
-test("strict publication never accepts frontmatter that lenient read-back rejects", () => {
+test("strict frontmatter keys are unique strings, so served JSON keeps every field", () => {
   for (const yaml of [
+    // "1" and 1 would collapse into one JSON field.
+    "name: s\ndescription: d\na: 1\n\"1\": 2\n1: 3",
     "name: s\ndescription: d\nmetadata:\n  1: primary\n  1.0: fallback",
     "name: s\ndescription: d\nmetadata:\n  0x10: a\n  16: b",
+    "name: s\ndescription: d\nmetadata:\n  1: one",
+    "name: s\ndescription: d\nmetadata:\n  true: on",
+    "name: s\ndescription: d\nmetadata:\n  null: x",
+    "name: s\ndescription: d\nmetadata:\n  ? [a, b]\n  : x",
     "name: s\ndescription: d\n<<: {allowed-tools: \"Bash(*)\"}",
     "name: s\ndescription: d\nmetadata:\n  <<: {x: 1}",
   ]) {
-    assert.throws(() => parseSkillFrontmatter(skillMd(yaml), strict), /invalid or unsupported YAML/, yaml);
+    assert.throws(() => parseSkillFrontmatter(skillMd(yaml), strict), /keys must be unique strings/, yaml);
   }
-  // A quoted "<<" is an ordinary key everywhere.
-  assert.deepEqual(parseSkillFrontmatter(skillMd("name: s\ndescription: d\n\"<<\": literal"), strict)["<<"], "literal");
+  // Quoted keys are ordinary strings, including "<<".
+  assert.deepEqual(parseSkillFrontmatter(skillMd("name: s\ndescription: d\n\"<<\": literal\n\"1\": one\n\"true\": yes-ish"), strict), { name: "s", description: "d", "<<": "literal", "1": "one", "true": "yes-ish" });
+});
+
+test("strict frontmatter reads the same under YAML 1.1, so every host's parse matches what Strap serves", () => {
+  for (const value of ["yes", "No", "ON", "off", "y", "2026-01-01", "2001-12-14t21:59:43.10-05:00", "0777", "1_000", "12:30", "0b101", "0o17", "n", "Y"]) {
+    const yaml = `name: s\ndescription: d\nmetadata:\n  value: ${value}`;
+    assert.throws(() => parseSkillFrontmatter(skillMd(yaml), strict), /YAML 1.1 parsers read differently/, value);
+    // Quoted, the same value is a plain string everywhere.
+    assert.equal((parseSkillFrontmatter(skillMd(`name: s\ndescription: d\nmetadata:\n  value: "${value}"`), strict).metadata as Record<string, unknown>).value, value);
+    // The earlier rules accepted it, and stored skills keep reading back.
+    assert.equal(parseSkillFrontmatter(skillMd(yaml)).name, "s", value);
+  }
+  assert.throws(() => parseSkillFrontmatter(skillMd("name: s\ndescription: d\nyes: x"), strict), /YAML 1.1 parsers read differently/);
+  assert.throws(() => parseSkillFrontmatter(skillMd("name: s\ndescription: d\nlist: [a, on]"), strict), /YAML 1.1 parsers read differently/);
+  assert.deepEqual(
+    parseSkillFrontmatter(skillMd("name: s\ndescription: d\nmetadata:\n  count: 3\n  big: 9007199254740991\n  hex: 0x1F\n  f: 0.25\n  e: 1.5e+3\n  t: true\n  F: False\n  z: null\n  tilde: ~\n  version: 1.0.1"), strict).metadata,
+    { count: 3, big: 9007199254740991, hex: 31, f: 0.25, e: 1500, t: true, F: false, z: null, tilde: null, version: "1.0.1" },
+  );
+});
+
+test("strict publication never accepts frontmatter that lenient read-back rejects", () => {
   const corpus = [
     "name: s\ndescription: d",
-    "name: s\ndescription: >-\n  Folded\n  text.\nlicense: MIT\nmetadata:\n  author: a\n  version: \"1.0\"\n  tags: [x, y]\n  n: 3\n  f: 0.25\n  t: true\n  z: null",
-    "name: s\ndescription: d\nmetadata:\n  1: one\n  \"2\": two\n  1.5: half",
+    "name: s\ndescription: >-\n  Folded\n  text.\nlicense: MIT\nmetadata:\n  author: a\n  version: \"1.0\"\n  tags: [a, b]\n  count: 3\n  f: 0.25\n  t: true\n  z: null",
+    "name: s\ndescription: d\nmetadata:\n  \"1\": one\n  \"2\": two\n  \"1.5\": half",
     "name: s\ndescription: d\nnested:\n  - {a: 1, b: [1, 2]}\n  - c: {d: e}",
     "name: s\ndescription: d\n\"<<\": literal\n__proto__: kept",
   ];
@@ -761,7 +792,9 @@ test("skills/list skips unservable legacy skills without returning an empty page
   const deep = setup({ personal: [...legacyNames.map(legacy), ...["z-0", "z-1"].map(fine)] });
   const cold = await walk(deep.call);
   assert.deepEqual(cold.flat(), ["z-0", "z-1"].map((name) => `skill://${name}/SKILL.md`), "servable skills are listed exactly once");
-  assert.ok(cold.length <= 3, `a cold walk takes ${cold.length} calls`);
+  // Each call parses up to the hard ceiling: four page budgets, two parses per character.
+  const ceiling = Math.ceil((legacyNames.length * 2 * 15_100) / (SKILLS_PAGE_PARSE_BUDGET_CHARS * 4)) + 1;
+  assert.ok(cold.length <= ceiling, `a cold walk takes ${cold.length} calls`);
   assert.deepEqual(await walk(deep.call), [["skill://z-0/SKILL.md", "skill://z-1/SKILL.md"]], "a warm walk is one page");
 });
 
@@ -846,6 +879,8 @@ test("2026-07-28 header validation and HTTP status mapping", () => {
   assert.equal(versioning.modernHttpStatus(body, { error: { code: -32602 } }), 200);
   assert.equal(versioning.modernHttpStatus(body, { result: {} }), 200);
   assert.equal(versioning.modernHttpStatus(legacy, { error: { code: -32601 } }), 200, "legacy clients keep 200");
+  assert.equal(versioning.modernHttpStatus(olderBody, { error: { code: -32601 } }), 200, "an older version in _meta keeps its 200");
+  assert.equal(versioning.modernHttpStatus(olderBody, { error: { code: -32022 } }), 400);
 });
 
 test("the MCP route wires batch guards, header checks and HTTP status for the Skills extension", async () => {

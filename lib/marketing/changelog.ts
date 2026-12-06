@@ -20,7 +20,7 @@ export const changelog: ChangelogEntry[] = [
       "Clients list skills with skills/list, open one with skills/get, and read each file at a skill:// address.",
       "Every file comes with its size and SHA-256 digest, so a client can confirm it read exactly what you published.",
       "Each connection serves the library it was granted. A connection with access to both serves your Personal skills. Archived skills stay hidden.",
-      "Publishing is stricter. SKILL.md frontmatter must stay under 16 KiB and use plain YAML, without YAML 1.1 tags, merge keys, or numbers JSON can't represent. Skills published earlier that break these rules still work through Strap's own tools and CLI sync, but MCP Skills clients won't list them, and republishing one fails until it is fixed.",
+      "Publishing is stricter. SKILL.md frontmatter must stay under 16 KiB and read the same in every YAML parser, so quote numeric or boolean keys and values such as yes, no, on, off, or dates. YAML 1.1 tags, merge keys, and numbers JSON can't represent are refused. Skills published earlier that break these rules still work through Strap's own tools and CLI sync, but MCP Skills clients won't list them, and republishing one fails until it is fixed.",
     ],
   },
   {
