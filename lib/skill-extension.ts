@@ -173,7 +173,9 @@ const MIME_TYPES: Record<string, string> = {
 export function skillMimeType(path: string, encoding: string): string {
   const base = path.slice(path.lastIndexOf("/") + 1);
   const dot = base.lastIndexOf(".");
-  const known = dot > 0 ? MIME_TYPES[base.slice(dot + 1).toLowerCase()] : undefined;
+  const extension = dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
+  // Own keys only: an extension such as "__proto__" must not reach Object.prototype.
+  const known = Object.hasOwn(MIME_TYPES, extension) ? MIME_TYPES[extension] : undefined;
   return known ?? (encoding === "utf8" ? "text/plain" : "application/octet-stream");
 }
 

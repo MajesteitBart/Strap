@@ -832,6 +832,10 @@ test("directory listings, MIME types and cursors", () => {
   assert.equal(skillMimeType("Makefile", "utf8"), "text/plain");
   assert.equal(skillMimeType("a/.png", "base64"), "application/octet-stream");
   assert.equal(skillMimeType("logo.PNG", "base64"), "image/png");
+  // Extensions that name Object.prototype members fall back like any unknown one.
+  for (const name of ["config.__proto__", "a.constructor", "a.toString", "a.hasOwnProperty"]) {
+    assert.equal(skillMimeType(name, "utf8"), "text/plain", name);
+  }
   assert.equal(decodeSkillsCursor(encodeSkillsCursor("abc-1")), "abc-1");
   assert.equal(decodeSkillsCursor(undefined), undefined);
   assert.equal(decodeSkillsCursor("%%%"), null);

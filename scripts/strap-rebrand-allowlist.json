@@ -2966,7 +2966,7 @@
       "file": "tests/mcp-skills-extension.test.ts",
       "kind": "content",
       "occurrences": 23,
-      "fingerprint": "8ea36c4c9ac094b434b8c0398a31536fd30b47b7b15c44e49e875eba07fd4325",
+      "fingerprint": "836cdfd588a9662b8bb1b8f482d02fac5d8e817c5c5861652d9a65af9d9883e3",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
