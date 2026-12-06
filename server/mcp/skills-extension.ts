@@ -120,7 +120,6 @@ export async function listSkillsRpc(rpcRequest: JsonRpcRequest, { state, userId 
 }
 
 export async function getSkillRpc(rpcRequest: JsonRpcRequest, { state, userId }: Access) {
-  if (!state.creedId) return noLibrary(rpcRequest);
   const uri = params(rpcRequest).uri;
   const parsed = parseSkillUri(uri);
   const notServed = () =>
@@ -131,7 +130,9 @@ export async function getSkillRpc(rpcRequest: JsonRpcRequest, { state, userId }:
         ? `No skill is served at ${describeUri(uri)}`
         : "params.uri must be the URI of a skill's SKILL.md.",
     );
-  if (!parsed || parsed.path !== SKILL_ENTRY_PATH) return notServed();
+  // A connection whose grant resolved away serves no skill, so every URI is
+  // unknown, the same answer as access lost during the database read.
+  if (!state.creedId || !parsed || parsed.path !== SKILL_ENTRY_PATH) return notServed();
   try {
     const { skills } = await listSkillManifests(userId, state.creedId, {
       name: parsed.name,

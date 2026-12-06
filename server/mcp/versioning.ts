@@ -137,6 +137,9 @@ function quote(value: unknown) {
  * or null when the headers agree.
  *
  * - A version in both the MCP-Protocol-Version header and `_meta` must match.
+ *   A 2026-07-28 header declares a modern request, so its body must carry the
+ *   version too; only `initialize` and notifications, which predate
+ *   per-request metadata, are exempt.
  * - A 2026-07-28 body must carry MCP-Protocol-Version and Mcp-Method, plus
  *   Mcp-Name for tools/call, resources/read and prompts/get.
  * - Mcp-Method and Mcp-Name must match the body whenever they are present, in
@@ -166,6 +169,10 @@ export function headerMismatch(request: Request, rpcRequest: JsonRpcRequest): st
   for (const [header, value] of [["MCP-Protocol-Version", version], ["Mcp-Method", method], ["Mcp-Name", name]] as const)
     if (value !== null && !isPlainHeaderValue(value))
       return `Header mismatch: ${header} header contains characters outside printable ASCII`;
+  const handshakeEra =
+    rpcRequest.method === "initialize" || rpcRequest.method?.startsWith("notifications/");
+  if (version === MODERN_PROTOCOL_VERSION && bodyVersion === undefined && !handshakeEra)
+    return `Header mismatch: MCP-Protocol-Version header value ${quote(version)} has no matching protocol version in the request body _meta`;
   // Headers already arrive without surrounding spaces and tabs; compare exactly.
   if (bodyVersion !== undefined && version !== null && version !== String(bodyVersion))
     return `Header mismatch: MCP-Protocol-Version header value ${quote(version)} does not match body value ${quote(bodyVersion)}`;

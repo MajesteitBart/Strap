@@ -164,6 +164,10 @@ export function parseSkillFrontmatter(
     throw new Error(
       `SKILL.md frontmatter exceeds ${MAX_SKILL_FRONTMATTER_BYTES / 1024} KiB. Move long content into the body or a supporting file.`,
     );
+  if (strict && YAML11_LINE_BREAKS.test(source))
+    throw new Error(
+      "SKILL.md frontmatter contains a U+0085, U+2028 or U+2029 character, which YAML 1.1 parsers read as a line break. Write it as the escape \\N, \\L or \\P inside double quotes.",
+    );
   const document = parseDocument(source, {
     // yaml's own duplicate-key check is quadratic; strict mode checks linearly below.
     uniqueKeys: !strict,
@@ -193,7 +197,7 @@ export function parseSkillFrontmatter(
   const portable = jsonSafeFrontmatter(metadata) as Record<string, unknown>;
   if (!readsTheSameAsYaml11(source, metadata))
     throw new Error(
-      "SKILL.md frontmatter has unquoted values that YAML 1.1 parsers read differently, such as yes, no, on, off, dates, or numbers with leading zeros or underscores. Quote them as strings.",
+      "SKILL.md frontmatter has unquoted keys or values that YAML 1.1 parsers read differently, such as yes, no, on, off, dates, or numbers with leading zeros or underscores. Quote them as strings.",
     );
   return portable;
 }
@@ -222,6 +226,10 @@ function hasUnportableKeys(document: ReturnType<typeof parseDocument>): boolean 
   });
   return rejected;
 }
+
+// YAML 1.1 parsers (PyYAML among them) treat these characters as line breaks
+// and fold them away, while YAML 1.2 keeps them, even inside quotes.
+const YAML11_LINE_BREAKS = new RegExp(`[${String.fromCharCode(0x85, 0x2028, 0x2029)}]`);
 
 // Many hosts still resolve unquoted scalars by YAML 1.1 rules, where yes, on,
 // 2026-01-01, 0777 and 1_000 are not the strings YAML 1.2 reads. Strict

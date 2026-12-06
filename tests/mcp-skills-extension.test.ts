@@ -485,11 +485,15 @@ test("Company and Personal libraries are scoped to the connected Strap and fail 
   // A grant that resolved away (revoked membership) leaves no Strap id: nothing
   // is served and nothing falls back to the Personal library.
   skills.calls.length = 0;
-  for (const method of ["skills/list", "skills/get", "resources/directory/read"]) {
+  for (const method of ["skills/list", "resources/directory/read"]) {
     const response = await call(method, { uri: "skill://personal-only/SKILL.md" }, { creedId: undefined });
     assert.equal(response.error?.code, -32601, method);
   }
-  assert.equal((await call("resources/read", { uri: "skill://personal-only/SKILL.md" }, { creedId: undefined })).error?.code, -32602);
+  // A skill URI is simply not served, the same answer as access lost mid-read.
+  for (const method of ["skills/get", "resources/read"]) {
+    const response = await call(method, { uri: "skill://personal-only/SKILL.md" }, { creedId: undefined });
+    assert.equal(response.error?.code, -32602, method);
+  }
   assert.equal(skills.calls.length, 0, "no library is read without a resolved Strap");
 
   // Membership removed after the state resolved: the database denies the read.
@@ -746,6 +750,13 @@ test("strict frontmatter reads the same under YAML 1.1, so every host's parse ma
     assert.equal(parseSkillFrontmatter(skillMd(yaml)).name, "s", value);
   }
   assert.throws(() => parseSkillFrontmatter(skillMd("name: s\ndescription: d\nyes: x"), strict), /YAML 1.1 parsers read differently/);
+  // YAML 1.1 reads U+0085, U+2028 and U+2029 as line breaks, even inside quotes; the escapes read the same everywhere.
+  for (const code of [0x85, 0x2028, 0x2029]) {
+    const raw = `name: s\ndescription: "A${String.fromCharCode(code)}  B"`;
+    assert.throws(() => parseSkillFrontmatter(skillMd(raw), strict), /read as a line break/, code.toString(16));
+    assert.equal(parseSkillFrontmatter(skillMd(raw)).name, "s", "stored skills keep reading back");
+  }
+  assert.equal(parseSkillFrontmatter(skillMd(`name: s\ndescription: "A${BS}L B"`), strict).description, `A${String.fromCharCode(0x2028)} B`);
   assert.throws(() => parseSkillFrontmatter(skillMd("name: s\ndescription: d\nlist: [a, on]"), strict), /YAML 1.1 parsers read differently/);
   assert.deepEqual(
     parseSkillFrontmatter(skillMd("name: s\ndescription: d\nmetadata:\n  count: 3\n  big: 9007199254740991\n  hex: 0x1F\n  f: 0.25\n  e: 1.5e+3\n  t: true\n  F: False\n  z: null\n  tilde: ~\n  version: 1.0.1"), strict).metadata,
@@ -869,10 +880,14 @@ test("2026-07-28 header validation and HTTP status mapping", () => {
   // Mirrored headers are checked even on legacy bodies, so a gateway that
   // routes on Mcp-Method cannot be bypassed by omitting _meta.
   const legacy = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} };
-  assert.match(versioning.headerMismatch(headers({ "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "skills/list" }), legacy) ?? "", /Mcp-Method/);
+  assert.match(versioning.headerMismatch(headers({ "MCP-Protocol-Version": "2025-11-25", "Mcp-Method": "skills/list" }), legacy) ?? "", /Mcp-Method/);
   assert.match(versioning.headerMismatch(headers({ "Mcp-Name": "x" }), { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "strap_publish_skill" } }) ?? "", /Mcp-Name/);
   assert.equal(versioning.headerMismatch(headers({ "MCP-Protocol-Version": "2025-06-18" }), legacy), null, "legacy clients are unaffected");
-  assert.equal(versioning.headerMismatch(headers({ "MCP-Protocol-Version": "2026-07-28" }), legacy), null, "initialize may negotiate 2026-07-28 without _meta");
+  // A 2026-07-28 header declares a modern request: its body must carry the version.
+  assert.match(versioning.headerMismatch(headers({ "MCP-Protocol-Version": "2026-07-28" }), legacy) ?? "", /no matching protocol version/);
+  const initialize = { jsonrpc: "2.0", id: 4, method: "initialize", params: { protocolVersion: "2026-07-28" } };
+  assert.equal(versioning.headerMismatch(headers({ "MCP-Protocol-Version": "2026-07-28" }), initialize), null, "initialize predates per-request metadata");
+  assert.equal(versioning.headerMismatch(headers({ "MCP-Protocol-Version": "2026-07-28" }), { jsonrpc: "2.0", method: "notifications/initialized" }), null);
   assert.equal(versioning.modernHttpStatus(body, { error: { code: -32022 } }), 400);
   assert.equal(versioning.modernHttpStatus(body, { error: { code: -32020 } }), 400);
   assert.equal(versioning.modernHttpStatus(body, { error: { code: -32601 } }), 404);
@@ -932,6 +947,9 @@ test("the MCP route wires batch guards, header checks and HTTP status for the Sk
   const missing = await post(rpc("skills/list", { ...modern }));
   assert.equal(missing.status, 400);
   assert.equal(missing.json.error.code, -32020);
+  const headerOnly = await post(rpc("tools/list"), { "MCP-Protocol-Version": "2026-07-28" });
+  assert.equal(headerOnly.status, 400, "a 2026-07-28 header needs the version in the body too");
+  assert.equal(headerOnly.json.error.code, -32020);
   const wrapped = await post([rpc("skills/list", { ...modern })], modernHeaders("tools/list"));
   assert.equal(wrapped.status, 400);
   assert.equal(wrapped.json.error.code, -32600);
