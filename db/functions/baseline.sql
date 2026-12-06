@@ -189,6 +189,100 @@ CREATE FUNCTION public.strap_skill_document(p_skill public.strap_skills) RETURNS
 $$;
 
 --
+-- Name: strap_skill_file(uuid, uuid, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.strap_skill_file(p_user_id uuid, p_strap_id uuid, p_name text, p_path text) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO ''
+    AS $$
+declare
+  v_role text;
+  v_file jsonb;
+begin
+  perform 1 from public.creeds where id = p_strap_id for share;
+  select role into v_role from public.creed_members
+    where creed_id = p_strap_id and user_id = p_user_id for share;
+  if v_role is null then raise exception 'Skill library access denied.' using errcode = '42501'; end if;
+  select jsonb_build_object('path', f.value->>'path', 'content', f.value->>'content',
+      'encoding', f.value->>'encoding', 'revision', s.revision)
+    into v_file
+    from public.strap_skills s cross join lateral jsonb_array_elements(s.files) f
+    where s.strap_id = p_strap_id and s.name = p_name and not s.archived
+      and f.value->>'path' = p_path
+    limit 1;
+  if v_file is null then raise exception 'Skill file not found.' using errcode = 'P0002'; end if;
+  return v_file;
+end;
+$$;
+
+--
+-- Name: strap_skill_file_manifest(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.strap_skill_file_manifest(p_files jsonb) RETURNS jsonb
+    LANGUAGE sql STABLE
+    SET search_path TO ''
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'path', b.path,
+      'encoding', b.encoding,
+      'size', octet_length(b.bytes),
+      'sha256', encode(sha256(b.bytes), 'hex')
+    ) order by b.position), '[]'::jsonb)
+  from (select e.value->>'path' as path, e.value->>'encoding' as encoding, e.position,
+      case e.value->>'encoding'
+        when 'base64' then decode(e.value->>'content', 'base64')
+        else convert_to(e.value->>'content', 'UTF8')
+      end as bytes
+    from jsonb_array_elements(p_files) with ordinality as e(value, position)) b;
+$$;
+
+--
+-- Name: strap_skill_manifests(uuid, uuid, text, text, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.strap_skill_manifests(p_user_id uuid, p_strap_id uuid, p_name text DEFAULT NULL::text, p_after text DEFAULT NULL::text, p_limit integer DEFAULT NULL::integer) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO ''
+    AS $$
+declare
+  v_role text;
+  v_skills jsonb;
+  v_last text;
+begin
+  perform 1 from public.creeds where id = p_strap_id for share;
+  select role into v_role from public.creed_members
+    where creed_id = p_strap_id and user_id = p_user_id for share;
+  if v_role is null then raise exception 'Skill library access denied.' using errcode = '42501'; end if;
+  if p_limit is not null and (p_limit < 1 or p_limit > 250) then
+    raise exception 'A page size of 1 to 250 skills is required.' using errcode = '22023';
+  end if;
+  select coalesce(jsonb_agg(jsonb_build_object(
+        'name', page.name, 'revision', page.revision,
+        'skillMdHead', page.skill_md_head, 'files', page.manifest
+      ) order by page.name collate "C"), '[]'::jsonb),
+      max(page.name collate "C")
+    into v_skills, v_last
+  from (
+    select s.name, s.revision, s.skill_md_head, s.manifest
+    from public.strap_skills s
+    where s.strap_id = p_strap_id and not s.archived
+      and (p_name is null or s.name = p_name)
+      and (p_after is null or s.name collate "C" > p_after collate "C")
+    order by s.name collate "C"
+    limit p_limit
+  ) page;
+  return jsonb_build_object('skills', v_skills, 'hasMore',
+    p_limit is not null and v_last is not null and exists (
+      select 1 from public.strap_skills s
+        where s.strap_id = p_strap_id and not s.archived
+          and (p_name is null or s.name = p_name)
+          and s.name collate "C" > v_last collate "C"));
+end;
+$$;
+
+--
 -- Name: strap_skill_publish(uuid, uuid, text, integer, text, jsonb, text, integer, boolean); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -265,6 +359,22 @@ begin
     end if;
   end if;
   return v_document;
+end;
+$$;
+
+--
+-- Name: strap_skill_refresh_manifest(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.strap_skill_refresh_manifest() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO ''
+    AS $$
+begin
+  new.manifest := public.strap_skill_file_manifest(new.files);
+  new.skill_md_head := (select left(f.value->>'content', 16400) from jsonb_array_elements(new.files) f
+    where f.value->>'path' = 'SKILL.md' and f.value->>'encoding' = 'utf8' limit 1);
+  return new;
 end;
 $$;
 
@@ -390,3 +500,18 @@ begin
     where creed_id = p_creed_id;
 end;
 $$;
+
+--
+-- Name: strap_skills strap_skills_manifest_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER strap_skills_manifest_insert BEFORE INSERT ON public.strap_skills
+  FOR EACH ROW EXECUTE FUNCTION public.strap_skill_refresh_manifest();
+
+--
+-- Name: strap_skills strap_skills_manifest_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER strap_skills_manifest_update BEFORE UPDATE OF files ON public.strap_skills
+  FOR EACH ROW WHEN (old.files IS DISTINCT FROM new.files)
+  EXECUTE FUNCTION public.strap_skill_refresh_manifest();

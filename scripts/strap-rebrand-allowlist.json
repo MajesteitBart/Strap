@@ -517,8 +517,8 @@
     {
       "file": "db/functions/baseline.sql",
       "kind": "content",
-      "occurrences": 58,
-      "fingerprint": "f4f0ecb8d47cfb5ef3563d3bf344ec2abcec8e13ba421fce0f9bf649562a2eb9",
+      "occurrences": 64,
+      "fingerprint": "7ad3c3610d0c47072f28792e121ba07e687a5dcc47f5b0ddadcbcb40d32fc318",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -555,6 +555,15 @@
       "kind": "content",
       "occurrences": 3,
       "fingerprint": "151e3b1bf31cd702ea8efa0cc7c05e567a40dc80c4f1fe41d23a9b326186bc2b",
+      "decision": "history",
+      "category": "historical-schema",
+      "rationale": "Preserved forward-only schema history; rewriting would falsify repository history."
+    },
+    {
+      "file": "db/migrations/0006_skill_manifests.sql",
+      "kind": "content",
+      "occurrences": 6,
+      "fingerprint": "8e1bb79f4806c431af77ce6a4523b59040c3f2e9791ec5fdc84ad0938db16819",
       "decision": "history",
       "category": "historical-schema",
       "rationale": "Preserved forward-only schema history; rewriting would falsify repository history."
@@ -614,10 +623,19 @@
       "rationale": "Preserved forward-only schema history; rewriting would falsify repository history."
     },
     {
+      "file": "db/migrations/meta/0006_snapshot.json",
+      "kind": "content",
+      "occurrences": 647,
+      "fingerprint": "62e0867810195375517381be3c4f0294185970ac956cb4150190723d4aaf1473",
+      "decision": "history",
+      "category": "historical-schema",
+      "rationale": "Preserved forward-only schema history; rewriting would falsify repository history."
+    },
+    {
       "file": "db/schema/application.ts",
       "kind": "content",
       "occurrences": 361,
-      "fingerprint": "3f31c8ba8e2e25bdf4ac829961d29d72aaaff2a64f31406bb7de285925ed42a5",
+      "fingerprint": "c5f018d5a41618ff5f36e7cb71efa947d743c12c83c07442cd0a467a88a19c1b",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -2489,7 +2507,7 @@
       "file": "server/mcp/constants.ts",
       "kind": "content",
       "occurrences": 3,
-      "fingerprint": "6b6ad8e306e424eaa642e393a2493e0258a8fc9a13bfdbcc3a888bd90047fbc6",
+      "fingerprint": "8796c9904a2cce4e23772e54a8762a8d9903c7f08d4d1d482e9b86ea48a8e04a",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -2498,7 +2516,7 @@
       "file": "server/mcp/dispatch.ts",
       "kind": "content",
       "occurrences": 6,
-      "fingerprint": "884e88d15487e07c747d3c0c4e807fcc9feef8501083b87e09129c8263f711b7",
+      "fingerprint": "3ec62b8374c6c8f8196963e4f1b18fc3c63c6ad71e43d9a083da40a502a30fa5",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -2543,7 +2561,16 @@
       "file": "server/mcp/route.ts",
       "kind": "content",
       "occurrences": 7,
-      "fingerprint": "2851ed9b2fa22ee85bc8f8c3a87c1fce9a1610a22f07ff30598130f31f19ffa7",
+      "fingerprint": "29abd15e4b87b91b34b688d9c60b63f3b74c76e95f2281fd55e170a993d7f75c",
+      "decision": "compatibility",
+      "category": "stable-compatibility-content",
+      "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
+    },
+    {
+      "file": "server/mcp/skills-extension.ts",
+      "kind": "content",
+      "occurrences": 16,
+      "fingerprint": "b5e41fc8ec5a58ff9632ac519d2f8f6746b8ff4f6c8de10aedfa53ecebea1bed",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -2562,6 +2589,15 @@
       "kind": "content",
       "occurrences": 31,
       "fingerprint": "f3ed5b43c4d9974f5b5ed54b9ea11c6693f0da8a94a12c9a5d1e3495207b0af6",
+      "decision": "compatibility",
+      "category": "stable-compatibility-content",
+      "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
+    },
+    {
+      "file": "server/mcp/versioning.ts",
+      "kind": "content",
+      "occurrences": 3,
+      "fingerprint": "def4c4d29f80736b2c80a3c4edf0a273345578348b60a949ad9332c4d036c80f",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -2828,6 +2864,15 @@
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
     },
     {
+      "file": "tests/db/skill-manifests.test.ts",
+      "kind": "content",
+      "occurrences": 8,
+      "fingerprint": "3bf59b4251c0772396fd1cce7a8e77a4ad7d8e555c8eefeaf053d5f29d79b1e8",
+      "decision": "compatibility",
+      "category": "stable-compatibility-content",
+      "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
+    },
+    {
       "file": "tests/db/skills.test.ts",
       "kind": "content",
       "occurrences": 7,
@@ -2858,7 +2903,7 @@
       "file": "tests/headless-access-vault.test.ts",
       "kind": "content",
       "occurrences": 9,
-      "fingerprint": "b2aa701e3d2b6db35c8340541b9c21ed2824ebbe2afc658634ed9c0f2143898a",
+      "fingerprint": "39e2c70d49113f950eb3e889abb5c1fd72a704b40b9fe5daef6e2ff97dc8d788",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -2904,6 +2949,24 @@
       "kind": "content",
       "occurrences": 2,
       "fingerprint": "4113ca269e83ff60e01dc8feaea029550973be0de06e170e0bf94de966d608fc",
+      "decision": "compatibility",
+      "category": "stable-compatibility-content",
+      "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
+    },
+    {
+      "file": "tests/mcp-module-loader.ts",
+      "kind": "content",
+      "occurrences": 6,
+      "fingerprint": "64678f36062365984193213785bb8b22df7e9f4ef2019e40b11a579bf92cc99a",
+      "decision": "compatibility",
+      "category": "stable-compatibility-content",
+      "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
+    },
+    {
+      "file": "tests/mcp-skills-extension.test.ts",
+      "kind": "content",
+      "occurrences": 23,
+      "fingerprint": "836cdfd588a9662b8bb1b8f482d02fac5d8e817c5c5861652d9a65af9d9883e3",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."

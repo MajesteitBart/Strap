@@ -43,6 +43,13 @@
       "when": 1796401119061,
       "tag": "0005_raise_skill_bundle_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796564865850,
+      "tag": "0006_skill_manifests",
+      "breakpoints": true
     }
   ]
 }

@@ -77,7 +77,7 @@ server/             HTTP handler modules: (request, { params }) => Response
 ├── api/creed/*     token-authed agent APIs (hash compare)
 ├── authorize/ device/   OAuth consent and device decisions
 ├── auth/callback/  legacy auth landing; OAuth callbacks use /api/auth/callback/*
-└── mcp/            MCP protocol endpoint: route.ts (HTTP entry), auth, dispatch, tool handlers
+└── mcp/            MCP protocol endpoint: route.ts (HTTP entry), auth, dispatch, versioning (initialize, server/discover), tool handlers, skills-extension (skills/list, skills/get, skill:// reads)
 
 components/
 ├── strap/          product UI (editor, sidebars, settings)

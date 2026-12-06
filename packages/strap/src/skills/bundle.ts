@@ -1,5 +1,5 @@
 // Portable skill format shared by the CLI, browser editor, and server validator.
-import { parseDocument } from "yaml";
+import { isScalar, parseDocument, visit } from "yaml";
 
 export const MAX_SKILL_FILES = 512;
 export const MAX_SKILL_BYTES = 10 * 1024 * 1024;
@@ -10,6 +10,8 @@ export const MAX_SKILL_JSON_BYTES = 24 * 1024 * 1024;
 export const MAX_SKILLS_PER_PROFILE = 250;
 /** Current bundles plus retained history per profile, as enforced by strap_skill_publish. */
 export const MAX_SKILL_LIBRARY_BYTES = 128 * 1024 * 1024;
+/** UTF-8 bytes between the SKILL.md frontmatter delimiters. Bounds synchronous YAML parsing. */
+export const MAX_SKILL_FRONTMATTER_BYTES = 16 * 1024;
 
 export type SkillFile = {
   path: string;
@@ -129,7 +131,198 @@ export function encodeSkillFile(
   return { path, content: btoa(binary), encoding: "base64", executable };
 }
 
-export function validateSkillBundle(input: unknown): SkillBundle {
+/**
+ * How strictly SKILL.md frontmatter is checked. Publication and serving over
+ * MCP use `strict`: a 16 KiB limit, unique string keys, no YAML 1.1 tags,
+ * values that read the same under YAML 1.1 and 1.2, and only values JSON
+ * carries unchanged. Reading skills that were stored earlier (CLI sync,
+ * folder inspection) keeps the lenient rules they were published under.
+ */
+export type FrontmatterPolicy = { strict?: boolean };
+
+/** The YAML between the SKILL.md frontmatter delimiters, or null without frontmatter. */
+export function skillFrontmatterSource(content: string): string | null {
+  const frontmatter = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(
+    content,
+  );
+  return frontmatter?.[1] || null;
+}
+
+/** Parse SKILL.md YAML frontmatter into the plain object an author wrote. */
+export function parseSkillFrontmatter(
+  content: string,
+  policy: FrontmatterPolicy = {},
+): Record<string, unknown> {
+  const source = skillFrontmatterSource(content);
+  if (!source)
+    throw new Error(
+      "SKILL.md needs YAML frontmatter with name and description.",
+    );
+  const strict = policy.strict === true;
+  // YAML parsing is synchronous and superlinear in the worst case; bound it.
+  if (strict && new TextEncoder().encode(source).length > MAX_SKILL_FRONTMATTER_BYTES)
+    throw new Error(
+      `SKILL.md frontmatter exceeds ${MAX_SKILL_FRONTMATTER_BYTES / 1024} KiB. Move long content into the body or a supporting file.`,
+    );
+  if (strict && YAML11_LINE_BREAKS.test(source))
+    throw new Error(
+      "SKILL.md frontmatter contains a U+0085, U+2028 or U+2029 character, which YAML 1.1 parsers read as a line break. Write it as the escape \\N, \\L or \\P inside double quotes.",
+    );
+  const document = parseDocument(source, {
+    // yaml's own duplicate-key check is quadratic; strict mode checks linearly below.
+    uniqueKeys: !strict,
+    schema: "core",
+    prettyErrors: false,
+    // Strict: exact integers, so ones a JSON parser would round can be
+    // refused, and YAML 1.1 tags (!!timestamp, !!binary, ...) are unresolved.
+    ...(strict ? { intAsBigInt: true, resolveKnownTags: false } : {}),
+  });
+  if (document.errors.length || document.warnings.length)
+    throw new Error(
+      "SKILL.md frontmatter contains invalid or unsupported YAML.",
+    );
+  if (strict && hasUnportableKeys(document))
+    throw new Error(
+      "SKILL.md frontmatter keys must be unique strings. Quote numeric or boolean keys, and don't use YAML merge keys (<<).",
+    );
+  let metadata: unknown;
+  try {
+    metadata = document.toJS({ maxAliasCount: 0 });
+  } catch {
+    throw new Error("YAML aliases are not supported in skill metadata.");
+  }
+  if (!isRecord(metadata))
+    throw new Error("SKILL.md frontmatter must be a mapping.");
+  if (!strict) return metadata;
+  const portable = jsonSafeFrontmatter(metadata) as Record<string, unknown>;
+  if (!readsTheSameAsYaml11(source, metadata))
+    throw new Error(
+      "SKILL.md frontmatter has unquoted keys or values that YAML 1.1 parsers read differently, such as yes, no, on, off, dates, or numbers with leading zeros or underscores. Quote them as strings.",
+    );
+  return portable;
+}
+
+// MCP hosts compare served frontmatter with their own parse of SKILL.md, and
+// JSON object keys are strings: a YAML key such as 1 or true would reach them
+// renamed and could collide with "1". Keys must be unique strings, checked in
+// linear time (yaml's uniqueKeys option is quadratic). YAML 1.1 merge keys
+// (<<) are refused too, because some hosts merge them and Strap would serve a
+// literal key.
+function hasUnportableKeys(document: ReturnType<typeof parseDocument>): boolean {
+  let rejected = false;
+  visit(document, {
+    Map(_, map) {
+      const seen = new Set<string>();
+      for (const pair of map.items) {
+        const key = isScalar(pair.key) ? pair.key.value : undefined;
+        const merge = key === "<<" && isScalar(pair.key) && pair.key.type === "PLAIN";
+        if (typeof key !== "string" || merge || seen.has(key)) {
+          rejected = true;
+          return visit.BREAK;
+        }
+        seen.add(key);
+      }
+    },
+  });
+  return rejected;
+}
+
+// YAML 1.1 parsers (PyYAML among them) treat these characters as line breaks
+// and fold them away, while YAML 1.2 keeps them, even inside quotes.
+const YAML11_LINE_BREAKS = new RegExp(`[${String.fromCharCode(0x85, 0x2028, 0x2029)}]`);
+
+// Many hosts still resolve unquoted scalars by YAML 1.1 rules, where yes, on,
+// 2026-01-01, 0777 and 1_000 are not the strings YAML 1.2 reads. Strict
+// frontmatter must read the same under both, so every host's parse matches
+// what Strap serves.
+function readsTheSameAsYaml11(source: string, value: unknown): boolean {
+  const document = parseDocument(source, {
+    version: "1.1",
+    uniqueKeys: false,
+    intAsBigInt: true,
+    prettyErrors: false,
+  });
+  if (document.errors.length || document.warnings.length) return false;
+  try {
+    return typedJson(document.toJS({ maxAliasCount: 0 })) === typedJson(value);
+  } catch {
+    return false;
+  }
+}
+
+// JSON that keeps YAML's scalar types apart, so the string "2026-01-01" and a
+// date, or 1 and 1.0, never compare equal.
+function typedJson(value: unknown): string {
+  return JSON.stringify(value, function (this: Record<string, unknown>, key: string, item: unknown) {
+    const raw = this[key];
+    if (typeof raw === "bigint") return { int: raw.toString() };
+    if (raw instanceof Date) return { date: raw.toISOString() };
+    return item;
+  });
+}
+
+function hasLoneSurrogate(value: string): boolean {
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xdc00 && code <= 0xdfff) return true;
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      index++;
+    }
+  }
+  return false;
+}
+
+const UNSAFE_NUMBER =
+  "SKILL.md frontmatter numbers must be finite, and integers no larger than 2^53. Quote other values as strings.";
+
+// Frontmatter is served to MCP clients as JSON and must survive that
+// unchanged: YAML escapes can produce lone surrogates, and YAML numbers can be
+// infinite, NaN, or integers JSON parsers round. Returns the frontmatter with
+// exact integers converted back to numbers.
+function jsonSafeFrontmatter(value: unknown): unknown {
+  if (typeof value === "string") {
+    if (hasLoneSurrogate(value))
+      throw new Error("SKILL.md frontmatter must be valid Unicode.");
+    return value;
+  }
+  if (typeof value === "bigint") {
+    if (value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER))
+      throw new Error(UNSAFE_NUMBER);
+    return Number(value);
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new Error(UNSAFE_NUMBER);
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(jsonSafeFrontmatter);
+  if (isRecord(value)) {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null)
+      throw new Error(
+        "SKILL.md frontmatter can hold only strings, numbers, booleans, null, lists and mappings.",
+      );
+    const result: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      jsonSafeFrontmatter(key);
+      // defineProperty keeps a "__proto__" key an ordinary own property.
+      Object.defineProperty(result, key, {
+        value: jsonSafeFrontmatter(item),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    return result;
+  }
+  return value;
+}
+
+export function validateSkillBundle(
+  input: unknown,
+  policy: FrontmatterPolicy = {},
+): SkillBundle {
   if (
     !isRecord(input) ||
     !Array.isArray(input.files) ||
@@ -199,30 +392,7 @@ export function validateSkillBundle(input: unknown): SkillBundle {
   const main = files.find((file) => file.path === "SKILL.md");
   if (!main || main.encoding !== "utf8")
     throw new Error("Include a UTF-8 SKILL.md file at the root of the skill.");
-  const frontmatter = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(
-    main.content,
-  );
-  if (!frontmatter?.[1])
-    throw new Error(
-      "SKILL.md needs YAML frontmatter with name and description.",
-    );
-  const document = parseDocument(frontmatter[1], {
-    uniqueKeys: true,
-    schema: "core",
-    prettyErrors: false,
-  });
-  if (document.errors.length || document.warnings.length)
-    throw new Error(
-      "SKILL.md frontmatter contains invalid or unsupported YAML.",
-    );
-  let metadata: unknown;
-  try {
-    metadata = document.toJS({ maxAliasCount: 0 });
-  } catch {
-    throw new Error("YAML aliases are not supported in skill metadata.");
-  }
-  if (!isRecord(metadata))
-    throw new Error("SKILL.md frontmatter must be a mapping.");
+  const metadata = parseSkillFrontmatter(main.content, policy);
   const name = validateSkillName(metadata.name);
   const description = metadata.description;
   if (

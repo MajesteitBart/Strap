@@ -13,6 +13,17 @@ export type ChangelogEntry = {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-06",
+    title: "Skills for any MCP client",
+    body: "Strap now serves your Personal and Company skill libraries through the MCP Skills extension, so any client that supports it can find and read your skills without Strap-specific tools. Strap's own skill tools and CLI sync keep working as before.",
+    highlights: [
+      "Clients list skills with skills/list, open one with skills/get, and read each file at a skill:// address.",
+      "Every file comes with its size and SHA-256 digest, so a client can confirm it read exactly what you published.",
+      "Each connection serves the library it was granted. A connection with access to both serves your Personal skills. Archived skills stay hidden.",
+      "Publishing is stricter. SKILL.md frontmatter must stay under 16 KiB and read the same under YAML 1.1 and 1.2, so quote numeric or boolean keys and values such as yes, no, on, off, or dates. YAML 1.1 tags, merge keys, and numbers JSON can't represent are refused. Skills published earlier that break these rules still work through Strap's own tools and CLI sync, but MCP Skills clients won't list them, and republishing one fails until it is fixed.",
+    ],
+  },
+  {
     date: "2026-07-14",
     title: "Strap CLI",
     body: "Strap now has a first-party terminal client on npm. It uses the same browser OAuth flow and mirrors the live MCP server, so every current and future Strap tool is available from the terminal without a separate implementation.",

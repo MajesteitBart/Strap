@@ -9,27 +9,38 @@ import {
 /** Publications per user per minute; batch pushes wait for the stated retry delay. */
 export const SKILL_PUBLISH_RATE_LIMIT = 60;
 
-/** Full bundles are loaded even for selected-file reads; do not multiply them in a batch. */
-export function isSkillPayloadBatch(requests: unknown[]): boolean {
+/** MCP Skills extension methods that hash, list, or return skill content. */
+const SKILL_EXTENSION_METHODS = new Set([
+  "skills/list",
+  "skills/get",
+  "resources/directory/read",
+]);
+
+function isSkillPayloadRequest(request: unknown): boolean {
+  if (!isRecord(request)) return false;
+  if (typeof request.method === "string" && SKILL_EXTENSION_METHODS.has(request.method))
+    return true;
+  if (!isRecord(request.params)) return false;
+  if (request.method === "resources/read")
+    return typeof request.params.uri === "string" && /^skill:/i.test(request.params.uri);
   return (
-    requests.length > 1 &&
-    requests.some((request) => {
-      if (
-        !isRecord(request) ||
-        request.method !== "tools/call" ||
-        !isRecord(request.params)
-      )
-        return false;
-      return (
-        typeof request.params.name === "string" &&
-        [
-          "strap_get_skill",
-          "strap_export_skill",
-          "strap_publish_skill",
-        ].includes(request.params.name)
-      );
-    })
+    request.method === "tools/call" &&
+    typeof request.params.name === "string" &&
+    [
+      "strap_get_skill",
+      "strap_export_skill",
+      "strap_publish_skill",
+    ].includes(request.params.name)
   );
+}
+
+/**
+ * Skill reads load bundles, files, or digests over whole bundles; a 64-item
+ * batch must not multiply them. Applies to the strap_* skill tools and the MCP
+ * Skills extension (skills/list, skills/get, skill:// reads, directory reads).
+ */
+export function isSkillPayloadBatch(requests: unknown[]): boolean {
+  return requests.length > 1 && requests.some(isSkillPayloadRequest);
 }
 
 export function skillReadPayload(skill: StoredSkill, filePath: unknown) {

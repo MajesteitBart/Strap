@@ -2,11 +2,15 @@ import { callProcedure, type ProcedureName } from "@/lib/db/procedures";
 import { serviceContext } from "@/lib/db/service";
 import { log } from "@/lib/observability";
 import { seedSetupStrapSkill, type SetupSkillSeed } from "@/lib/setup-strap-skill";
+import type { SkillManifest } from "@/lib/skill-extension";
 import {
   canonicalSkillContent,
   fileBytes,
+  MAX_SKILLS_PER_PROFILE,
   validateSkillBundle,
   validateSkillName,
+  validateSkillPath,
+  type SkillFile,
   type SkillSummary,
   type StoredSkill,
 } from "@/packages/strap/src/skills/bundle";
@@ -88,6 +92,45 @@ export async function getSkill(
   })) as { skill: StoredSkill; versions: SkillSummary[] };
 }
 
+/**
+ * One page of active skills with each file's size and SHA-256 digest over its
+ * raw bytes and the start of SKILL.md, as stored at publication. Archived
+ * skills are never returned.
+ */
+export async function listSkillManifests(
+  userId: string,
+  strapId: string,
+  options: { name?: string; after?: string; limit?: number } = {},
+) {
+  if (
+    options.limit !== undefined &&
+    (!Number.isSafeInteger(options.limit) || options.limit < 1 || options.limit > MAX_SKILLS_PER_PROFILE)
+  )
+    throw new SkillError("A valid page size is required.", 400);
+  return (await rpc("strap_skill_manifests", {
+    p_user_id: userId,
+    p_strap_id: validateStrapId(strapId),
+    p_name: options.name === undefined ? null : validateSkillName(options.name),
+    p_after: options.after === undefined ? null : validateSkillName(options.after),
+    p_limit: options.limit ?? null,
+  })) as { skills: SkillManifest[]; hasMore: boolean };
+}
+
+/** One file of an active skill, as stored: UTF-8 text or canonical base64. */
+export async function readSkillFile(
+  userId: string,
+  strapId: string,
+  name: string,
+  path: string,
+) {
+  return (await rpc("strap_skill_file", {
+    p_user_id: userId,
+    p_strap_id: validateStrapId(strapId),
+    p_name: validateSkillName(name),
+    p_path: validateSkillPath(path),
+  })) as Pick<SkillFile, "path" | "content" | "encoding"> & { revision: number };
+}
+
 export async function publishSkill(
   userId: string,
   strapId: string,
@@ -101,7 +144,9 @@ export async function publishSkill(
   validateRevision(baseRevision);
   let bundle;
   try {
-    bundle = input === null && archived ? null : validateSkillBundle(input);
+    // Publication applies the strict frontmatter rules, so every newly
+    // published skill can be served through the MCP Skills extension.
+    bundle = input === null && archived ? null : validateSkillBundle(input, { strict: true });
   } catch (error) {
     throw new SkillError(
       error instanceof Error ? error.message : "Invalid skill bundle.",

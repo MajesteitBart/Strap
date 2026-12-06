@@ -15,9 +15,10 @@ import { isVaultListingBatch } from "@/lib/vault-tools";
 import { recordCliAgentUsage, recordMcpClientUsage } from "@/lib/strap-backend";
 import { isRecord, MAX_SKILL_JSON_BYTES } from "@/packages/strap/src/skills/bundle";
 import { MCP_CORS_HEADERS } from "./constants";
-import { type JsonRpcRequest, type McpToolCallParams, resolveMcpAgentName } from "./protocol";
+import { type JsonRpcRequest, type McpToolCallParams, errorFor, resolveMcpAgentName } from "./protocol";
 import { getBearerToken, resolveMcpCredential, resolveMcpState } from "./auth";
 import { handleRpcRequest } from "./dispatch";
+import { HEADER_MISMATCH, headerMismatch, modernBatchError, modernHttpStatus } from "./versioning";
 
 // 401 that triggers a spec-compliant client's OAuth discovery: the
 // WWW-Authenticate header points at our protected-resource metadata.
@@ -131,6 +132,24 @@ export async function POST(request: Request) {
       { status: 400, headers: MCP_CORS_HEADERS },
     );
   }
+  const batchError = Array.isArray(body) ? modernBatchError(request, requests) : null;
+  if (batchError) {
+    return Response.json(
+      { jsonrpc: "2.0", id: null, error: { code: -32600, message: batchError } },
+      { status: 400, headers: MCP_CORS_HEADERS },
+    );
+  }
+  // A 2026-07-28 request mirrors its version, method and name into headers
+  // that gateways route on; they must agree with the body.
+  if (!Array.isArray(body)) {
+    const mismatch = headerMismatch(request, body);
+    if (mismatch) {
+      return Response.json(errorFor(body.id ?? null, HEADER_MISMATCH, mismatch), {
+        status: 400,
+        headers: MCP_CORS_HEADERS,
+      });
+    }
+  }
   // The credential was resolved before the body arrived. A slowly streamed
   // body must not let a key rotated, revoked or expired meanwhile dispatch tools.
   const stillValid = await resolveMcpCredential(bearer);
@@ -210,6 +229,7 @@ export async function POST(request: Request) {
   }
 
   return Response.json(Array.isArray(body) ? results : results[0], {
+    status: Array.isArray(body) ? 200 : modernHttpStatus(body, results[0]),
     headers: MCP_CORS_HEADERS,
   });
 }
