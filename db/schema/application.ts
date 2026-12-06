@@ -270,6 +270,12 @@ export const strap_skills = pgTable("strap_skills", {
   updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
   file_count: integer().generatedAlwaysAs(sql`jsonb_array_length(files)`),
   storage_bytes: integer().generatedAlwaysAs(sql`octet_length((files)::text)`),
+  // Maintained by the strap_skills_manifest_* triggers whenever files change:
+  // [{ path, encoding, size, sha256 }] over raw bytes, and the start of SKILL.md
+  // (enough for its frontmatter). The MCP Skills extension lists from these
+  // without reading files.
+  manifest: jsonb().default(sql`'[]'::jsonb`).notNull(),
+  skill_md_head: text(),
 }, (table) => [
   index("strap_skills_updated_by_idx").using("btree", table.updated_by.asc().nullsLast()),
   foreignKey({

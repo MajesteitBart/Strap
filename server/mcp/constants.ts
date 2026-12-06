@@ -8,7 +8,8 @@ import type { AccentKey } from "@/lib/strap-data";
 export const MCP_CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version, X-Strap-CLI-Agent, X-Creed-CLI-Agent",
+  // Mcp-Method and Mcp-Name mirror the JSON-RPC body on 2026-07-28 requests.
+  "Access-Control-Allow-Headers": "Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version, Mcp-Method, Mcp-Name, X-Strap-CLI-Agent, X-Creed-CLI-Agent",
   // Browser-based clients (ChatGPT web, Claude.ai) can only read the
   // WWW-Authenticate challenge off a cross-origin 401 if it's explicitly
   // exposed; without this they can't discover where to start the OAuth flow.

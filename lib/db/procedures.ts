@@ -10,6 +10,8 @@ const procedures = {
   record_oauth_device_verification: ["p_user_code_hash"],
   consume_oauth_device_authorization: ["p_device_code_hash", "p_client_id"],
   strap_skills_read: ["p_user_id", "p_strap_id", "p_name", "p_revision"],
+  strap_skill_manifests: ["p_user_id", "p_strap_id", "p_name", "p_after", "p_limit"],
+  strap_skill_file: ["p_user_id", "p_strap_id", "p_name", "p_path"],
   strap_skill_publish: ["p_user_id", "p_strap_id", "p_name", "p_base_revision", "p_description", "p_files", "p_digest", "p_byte_count", "p_archived"],
 } as const;
 export type ProcedureName = keyof typeof procedures;

@@ -15,7 +15,7 @@ test("plain Postgres baseline and retained atomic functions", { skip: !databaseT
     const [references] = await sql`select count(*)::int as count from pg_constraint where contype='f' and confrelid in (select oid from pg_class where relnamespace in (select oid from pg_namespace where nspname in ('auth','vault','storage')))`;
     assert.equal(references.count, 0);
     const [functions] = await sql`select count(*)::int as count, bool_or(prosecdef) as definer from pg_proc where pronamespace='public'::regnamespace`;
-    assert.equal(functions.count, 8);
+    assert.equal(functions.count, 12);
     assert.equal(functions.definer, false);
   });
 

@@ -153,7 +153,8 @@ test("public docs distinguish agent access keys from Vault credentials", () => {
 });
 
 test("MCP discovery presents Strap while accepting both CLI attribution headers", () => {
-  assert.match(mcpRoute, /serverInfo: \{\s+name: "Strap"/);
+  assert.match(mcpRoute, /SERVER_INFO = \{ name: "Strap"/);
+  assert.match(mcpRoute, /serverInfo: SERVER_INFO/);
   assert.match(mcpRoute, /X-Strap-CLI-Agent, X-Creed-CLI-Agent/);
   assert.match(mcpRoute, /request\.headers\.get\("x-strap-cli-agent"\)/);
   assert.match(mcpRoute, /request\.headers\.get\("x-creed-cli-agent"\)/);
