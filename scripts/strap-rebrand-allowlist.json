@@ -2569,8 +2569,8 @@
     {
       "file": "server/mcp/skills-extension.ts",
       "kind": "content",
-      "occurrences": 13,
-      "fingerprint": "75df213cfddc83d7b4dc86159568265efc8a95db69c67ab22225781ef08b851c",
+      "occurrences": 16,
+      "fingerprint": "b5e41fc8ec5a58ff9632ac519d2f8f6746b8ff4f6c8de10aedfa53ecebea1bed",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."
@@ -2966,7 +2966,7 @@
       "file": "tests/mcp-skills-extension.test.ts",
       "kind": "content",
       "occurrences": 23,
-      "fingerprint": "d7f1f7081b921a652fa25f74d062fed11377a3a2c937818a09e6f52d19e855a4",
+      "fingerprint": "8ea36c4c9ac094b434b8c0398a31536fd30b47b7b15c44e49e875eba07fd4325",
       "decision": "compatibility",
       "category": "stable-compatibility-content",
       "rationale": "Reviewed exact-file occurrence set containing internal, protocol, data, test, or explicitly labeled compatibility terminology."

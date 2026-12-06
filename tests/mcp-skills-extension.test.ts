@@ -538,11 +538,17 @@ test("a malformed stored skill is left out of skills/list instead of failing the
   const { call } = setup({ personal: [broken, active(simple("fine")), legacy] });
   const response = await call("skills/list");
   assert.deepEqual((response.result?.skills as Array<{ uri: string }>).map((skill) => skill.uri), ["skill://fine/SKILL.md"]);
-  // Not served by skills/list, so not served by skills/get: unknown, not an internal failure.
+  // Not served by skills/list, so no URI of it is served: unknown, not an internal failure.
   for (const name of ["broken", "legacy"]) {
-    const get = await call("skills/get", { uri: `skill://${name}/SKILL.md` });
-    assert.equal(get.error?.code, -32602, name);
+    for (const [method, uri] of [
+      ["skills/get", `skill://${name}/SKILL.md`],
+      ["resources/read", `skill://${name}/SKILL.md`],
+      ["resources/directory/read", `skill://${name}`],
+    ] as const) {
+      assert.equal((await call(method, { uri })).error?.code, -32602, `${method} ${name}`);
+    }
   }
+  assert.equal((await call("resources/read", { uri: "skill://fine/SKILL.md" })).error, undefined);
 });
 
 test("skill URIs parse strictly and round-trip through percent-encoding", () => {

@@ -19,6 +19,7 @@ import {
   skillMimeType,
   SKILLS_PAGE_SIZE,
   type SkillEntry,
+  type SkillManifest,
 } from "@/lib/skill-extension";
 import { listSkillManifests, readSkillFile, SkillError } from "@/lib/skills";
 import { MAX_SKILLS_PER_PROFILE } from "@/packages/strap/src/skills/bundle";
@@ -152,6 +153,15 @@ export async function getSkillRpc(rpcRequest: JsonRpcRequest, { state, userId }:
   }
 }
 
+/**
+ * Whether the active skill behind a manifest lookup is served by the
+ * extension at all. A skill stored under older rules that strict serving
+ * refuses is skipped by skills/list, so none of its URIs are served.
+ */
+function isServed(strapId: string, manifest: SkillManifest | undefined): manifest is SkillManifest {
+  return manifest !== undefined && entries.entryFor(strapId, manifest) !== null;
+}
+
 /** resources/read for a skill:// URI. The text or base64 blob is exactly the bytes skills/list digests. */
 export async function readSkillResource(rpcRequest: JsonRpcRequest, { state, userId }: Access) {
   const uri = params(rpcRequest).uri;
@@ -160,7 +170,12 @@ export async function readSkillResource(rpcRequest: JsonRpcRequest, { state, use
     errorFor(rpcRequest.id, INVALID_PARAMS, `Unknown resource: ${describeUri(uri)}.`);
   if (!state.creedId || !parsed || !parsed.path) return unknown();
   try {
-    const file = await readSkillFile(userId, state.creedId, parsed.name, parsed.path);
+    // The servability check runs beside the file read, so it adds no latency.
+    const [manifests, file] = await Promise.all([
+      listSkillManifests(userId, state.creedId, { name: parsed.name, limit: 1 }),
+      readSkillFile(userId, state.creedId, parsed.name, parsed.path),
+    ]);
+    if (!isServed(state.creedId, manifests.skills[0])) return unknown();
     if (file.encoding !== "utf8" && file.encoding !== "base64")
       throw new Error("Unsupported stored skill file encoding.");
     const mimeType = skillMimeType(file.path, file.encoding);
@@ -193,8 +208,9 @@ export async function readSkillDirectoryRpc(rpcRequest: JsonRpcRequest, { state,
       name: parsed.name,
       limit: 1,
     });
-    if (!skills[0]) return notFound();
-    const resources = listSkillDirectory(parsed.name, parsed.path, skills[0].files);
+    const manifest = skills[0];
+    if (!isServed(state.creedId, manifest)) return notFound();
+    const resources = listSkillDirectory(parsed.name, parsed.path, manifest.files);
     if (resources === "not-directory")
       return errorFor(rpcRequest.id, INVALID_PARAMS, `${describeUri(uri)} is not a directory resource.`);
     if (!resources) return notFound();
